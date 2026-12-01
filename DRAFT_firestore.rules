@@ -95,6 +95,21 @@ service cloud.firestore {
         || (data[key] is bool);
     }
 
+    function isValidAuditMetadata(data) {
+      return isOptionalStr(data, 'fechaRegistro', 40)
+        && isOptionalStr(data, 'usuarioResponsable', 150)
+        && isOptionalStr(data, 'tipoOperacion', 40)
+        && isOptionalStr(data, 'referenciaDocumental', 120)
+        && (!('estadoRegistro' in data) || data.estadoRegistro == null || (data.estadoRegistro is string && data.estadoRegistro in ['Activo', 'Anulado']))
+        && isOptionalStr(data, 'origenTipo', 30)
+        && isOptionalStr(data, 'origenId', 128)
+        && isOptionalStr(data, 'modificadoPor', 150)
+        && isOptionalStr(data, 'fechaModificacion', 40)
+        && isOptionalStr(data, 'anuladoPor', 150)
+        && isOptionalStr(data, 'fechaAnulacion', 40)
+        && isOptionalStr(data, 'motivoAnulacion', 300);
+    }
+
     function canListWorkspaceDoc() {
       return isVerifiedUser()
         && (isPrimaryAdmin() || (authEmail() in existing().allowedEmails));
@@ -136,7 +151,7 @@ service cloud.firestore {
 
     function isValidConfigMeta(data) {
       return data.keys().hasAll(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'allowedEmails', 'updatedAt'])
-        && data.keys().hasOnly(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'allowedEmails', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'datosVersion', 'ultimaActualizacion', 'fuenteOficial', 'historialImportaciones', 'allowedEmails', 'updatedAt', 'updatedBy'])
         && data.siguienteVale is number
         && data.siguienteVale >= 1
         && data.periodo is map
@@ -156,6 +171,10 @@ service cloud.firestore {
         && data.reparto.duenos is list
         && data.reparto.duenos.size() <= 10
         && (data.reparto.duenos.size() == 0 || (data.reparto.duenos[0] is string && data.reparto.duenos[0].size() <= 80))
+        && isOptionalStr(data, 'datosVersion', 40)
+        && isOptionalStr(data, 'ultimaActualizacion', 40)
+        && isOptionalStr(data, 'fuenteOficial', 120)
+        && (!('historialImportaciones' in data) || data.historialImportaciones == null || (data.historialImportaciones is list && data.historialImportaciones.size() <= 25 && (data.historialImportaciones.size() == 0 || data.historialImportaciones[0] is map)))
         && isValidAllowedEmails(data.allowedEmails)
         && isOptionalStr(data, 'updatedBy', 150)
         && data.updatedAt == request.time;
@@ -174,7 +193,7 @@ service cloud.firestore {
 
     function isValidReparto(data, docId) {
       return data.keys().hasAll(['id', 'desde', 'hasta', 'ganancia', 'administrador', 'tatao', 'carlos', 'estado', 'allowedEmails', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'desde', 'hasta', 'ganancia', 'administrador', 'tatao', 'carlos', 'fechaPago', 'estado', 'allowedEmails', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'desde', 'hasta', 'ganancia', 'administrador', 'tatao', 'carlos', 'fechaPago', 'estado', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
         && data.desde is string && data.desde.size() <= 20
@@ -186,6 +205,8 @@ service cloud.firestore {
         && isOptionalStr(data, 'fechaPago', 20)
         && data.estado is string && data.estado.size() <= 20
         && data.estado in ['Pagado', 'Pendiente']
+        && isOptionalStr(data, 'formaPago', 30)
+        && isValidAuditMetadata(data)
         && isValidAllowedEmails(data.allowedEmails)
         && data.updatedAt == request.time;
     }
@@ -221,7 +242,7 @@ service cloud.firestore {
 
     function isValidProduccion(data, docId) {
       return data.keys().hasAll(['id', 'fecha', 'producto', 'cantidad', 'merma', 'costo', 'allowedEmails', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'fecha', 'producto', 'cantidad', 'merma', 'costo', 'allowedEmails', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
         && data.fecha is string && data.fecha.size() <= 20
@@ -229,13 +250,15 @@ service cloud.firestore {
         && data.cantidad is number && data.cantidad >= 0
         && data.merma is number && data.merma >= 0
         && data.costo is number && data.costo >= 0
+        && isOptionalStr(data, 'formaPago', 30)
+        && isValidAuditMetadata(data)
         && isValidAllowedEmails(data.allowedEmails)
         && data.updatedAt == request.time;
     }
 
     function isValidVenta(data, docId) {
       return data.keys().hasAll(['id', 'vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'allowedEmails', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'allowedEmails', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
         && data.vale is string && data.vale.size() >= 1 && data.vale.size() <= 40
@@ -245,13 +268,14 @@ service cloud.firestore {
         && data.importeTotal is number && data.importeTotal >= 0
         && isOptionalStr(data, 'formaPago', 30)
         && isOptionalStr(data, 'nota', 500)
+        && isValidAuditMetadata(data)
         && isValidAllowedEmails(data.allowedEmails)
         && data.updatedAt == request.time;
     }
 
     function isValidGasto(data, docId) {
       return data.keys().hasAll(['id', 'fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'allowedEmails', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'allowedEmails', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
         && data.fecha is string && data.fecha.size() <= 20
@@ -263,6 +287,7 @@ service cloud.firestore {
         && isOptionalStr(data, 'loteId', 128)
         && isOptionalStr(data, 'repartoId', 128)
         && isOptionalStr(data, 'generadoPor', 30)
+        && isValidAuditMetadata(data)
         && isValidAllowedEmails(data.allowedEmails)
         && data.updatedAt == request.time;
     }
@@ -290,7 +315,7 @@ service cloud.firestore {
 
     function isValidFactura(data, docId) {
       return data.keys().hasAll(['id', 'numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'allowedEmails', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'observaciones', 'allowedEmails', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
         && data.numero is string && data.numero.size() <= 40
@@ -307,7 +332,9 @@ service cloud.firestore {
         && data.productosConsolidados is list && data.productosConsolidados.size() <= 200
         && (data.productosConsolidados.size() == 0 || data.productosConsolidados[0] is map)
         && data.importeTotal is number && data.importeTotal >= 0
+        && isOptionalStr(data, 'formaPago', 30)
         && isOptionalStr(data, 'observaciones', 500)
+        && isValidAuditMetadata(data)
         && isValidAllowedEmails(data.allowedEmails)
         && data.updatedAt == request.time;
     }
@@ -378,7 +405,7 @@ service cloud.firestore {
       allow get: if canGetWorkspaceDoc();
       allow create: if isAdmin() && isValidConfigMeta(incoming());
       allow update: if isValidConfigMeta(incoming()) && (
-        (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'allowedEmails', 'updatedAt', 'updatedBy']))
+        (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'datosVersion', 'ultimaActualizacion', 'fuenteOficial', 'historialImportaciones', 'allowedEmails', 'updatedAt', 'updatedBy']))
         || (isOperator() && incoming().diff(existing()).affectedKeys().hasOnly(['siguienteVale', 'updatedAt', 'updatedBy']))
       );
       allow delete: if false;
@@ -398,7 +425,7 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidId(repartoId) && isValidReparto(incoming(), repartoId);
       allow update: if isAdmin() && isValidId(repartoId) && isValidReparto(incoming(), repartoId)
         && incoming().id == existing().id
-        && incoming().diff(existing()).affectedKeys().hasOnly(['desde', 'hasta', 'ganancia', 'administrador', 'tatao', 'carlos', 'fechaPago', 'estado', 'allowedEmails', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['desde', 'hasta', 'ganancia', 'administrador', 'tatao', 'carlos', 'fechaPago', 'estado', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(repartoId);
     }
 
@@ -435,8 +462,8 @@ service cloud.firestore {
       allow update: if isOperator() && isValidId(loteId) && isValidProduccion(incoming(), loteId)
         && incoming().id == existing().id
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
       allow delete: if isOperator() && isValidId(loteId);
     }
@@ -448,8 +475,8 @@ service cloud.firestore {
       allow update: if isOperator() && isValidId(ventaId) && isValidVenta(incoming(), ventaId)
         && incoming().id == existing().id
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
       allow delete: if isOperator() && isValidId(ventaId);
     }
@@ -461,8 +488,8 @@ service cloud.firestore {
       allow update: if isOperator() && isValidId(gastoId) && isValidGasto(incoming(), gastoId)
         && incoming().id == existing().id
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
       allow delete: if isOperator() && isValidId(gastoId);
     }
@@ -484,9 +511,12 @@ service cloud.firestore {
       allow get: if isValidId(facturaId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isOperator() && isValidId(facturaId) && isValidFactura(incoming(), facturaId);
-      allow update: if isAdmin() && isValidId(facturaId) && isValidFactura(incoming(), facturaId)
+      allow update: if isOperator() && isValidId(facturaId) && isValidFactura(incoming(), facturaId)
         && incoming().id == existing().id
-        && incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'observaciones', 'allowedEmails', 'updatedAt']);
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
+        );
       allow delete: if isOperator() && isValidId(facturaId);
     }
 

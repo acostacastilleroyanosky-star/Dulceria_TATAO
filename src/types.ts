@@ -12,6 +12,7 @@ export type ModuleName =
   | 'Materiales'
   | 'Recetas'
   | 'Alertas'
+  | 'Estudio'
   | 'Ajustes'
   | 'Usuarios';
 
@@ -27,6 +28,77 @@ export interface RepartoConfig {
   duenos: string[]; // ["Tatao", "Carlos"]
 }
 
+export interface ImportTraceRecord {
+  id: string;
+  fecha: string; // ISO timestamp
+  version: string;
+  origen: string;
+  archivo?: string;
+  hashDatos: string;
+  usuario?: string;
+  resumen: {
+    ventas: number;
+    produccion: number;
+    gastos: number;
+    almacen: number;
+    recetas: number;
+    repartos: number;
+  };
+  advertencias?: string[];
+}
+
+export interface PuntoRestauracionSnapshot {
+  id: string;
+  fecha: string; // ISO timestamp
+  motivo: string;
+  version: string;
+  hashDatos: string;
+  resumen: {
+    ventas: number;
+    produccion: number;
+    gastos: number;
+    almacen: number;
+    recetas: number;
+    repartos: number;
+  };
+  snapshotJson: string;
+}
+
+export interface CollectionRecordDiff {
+  collection: string;
+  label: string;
+  agregados: number;
+  modificados: number;
+  sinCambios: number;
+  omitidosOEliminados: number;
+  totalActual: number;
+  totalEntrante: number;
+  muestrasAgregados: string[];
+  muestrasModificados: string[];
+  muestrasOmitidos: string[];
+}
+
+export interface RestorationAuditReport {
+  timestamp: string;
+  archivo?: string;
+  versionEntrante: string;
+  versionAnterior: string;
+  respaldoPrevioId: string;
+  respaldoPrevioJson?: string;
+  verificacionPostRestauracion: {
+    valida: boolean;
+    errores: string[];
+    totalRegistros: number;
+    hashDatos: string;
+  };
+  desgloseColecciones: CollectionRecordDiff[];
+  resumenTotales: {
+    totalAgregados: number;
+    totalModificados: number;
+    totalOmitidos: number;
+  };
+}
+
 export interface MetaConfig {
   siguienteVale: number;
   periodo: {
@@ -36,9 +108,46 @@ export interface MetaConfig {
   pagoPorDulceTrabajador: Record<string, number>;
   gananciaPorUnidad: GananciaPorUnidadConfig[];
   reparto: RepartoConfig;
+  datosVersion?: string;
+  ultimaActualizacion?: string;
+  fuenteOficial?: string;
+  historialImportaciones?: ImportTraceRecord[];
+  puntosDeRestauracion?: PuntoRestauracionSnapshot[];
 }
 
-export interface RepartoSemanal {
+export type EstadoRegistro = 'Activo' | 'Anulado';
+
+export type OrigenOperacionTipo =
+  | 'Producción'
+  | 'Reparto'
+  | 'Venta'
+  | 'Facturación'
+  | 'Manual';
+
+export type TipoOperacionFinanciera =
+  | 'Producción'
+  | 'Venta'
+  | 'Gasto'
+  | 'Salario Producción'
+  | 'Pago Reparto'
+  | 'Facturación';
+
+export interface FinancialAuditMetadata {
+  fechaRegistro?: string; // ISO timestamp
+  usuarioResponsable?: string; // Email or local user
+  tipoOperacion?: TipoOperacionFinanciera;
+  referenciaDocumental?: string;
+  estadoRegistro?: EstadoRegistro;
+  origenTipo?: OrigenOperacionTipo;
+  origenId?: string;
+  modificadoPor?: string;
+  fechaModificacion?: string;
+  anuladoPor?: string;
+  fechaAnulacion?: string;
+  motivoAnulacion?: string;
+}
+
+export interface RepartoSemanal extends FinancialAuditMetadata {
   id: string;
   desde: string;
   hasta: string;
@@ -48,6 +157,7 @@ export interface RepartoSemanal {
   carlos: number;
   fechaPago: string | null;
   estado: 'Pagado' | 'Pendiente';
+  formaPago?: 'Efectivo' | 'Banco/Transferencia' | 'No aplica';
 }
 
 export interface Cliente {
@@ -74,13 +184,14 @@ export interface Producto {
   activo?: boolean;
 }
 
-export interface ProduccionLote {
+export interface ProduccionLote extends FinancialAuditMetadata {
   id: string;
   fecha: string;
   producto: string;
   cantidad: number;
   merma: number;
   costo: number;
+  formaPago?: 'No aplica';
 }
 
 export interface LineaVenta {
@@ -90,7 +201,7 @@ export interface LineaVenta {
   precioUnitario?: number;
 }
 
-export interface VentaVale {
+export interface VentaVale extends FinancialAuditMetadata {
   id: string;
   vale: string;
   fecha: string;
@@ -111,7 +222,7 @@ export type CategoriaGasto =
 
 export type FormaPago = 'Efectivo' | 'Banco/Transferencia';
 
-export interface GastoItem {
+export interface GastoItem extends FinancialAuditMetadata {
   id: string;
   fecha: string;
   categoria: CategoriaGasto;
@@ -132,6 +243,8 @@ export interface MovimientoAlmacen {
   saldoResultante: number;
   concepto: string;
   comprobante?: string;
+  fechaRegistro?: string;
+  usuarioResponsable?: string;
 }
 
 export interface AlmacenItem {
@@ -149,7 +262,7 @@ export interface AlmacenItem {
   movimientos: MovimientoAlmacen[];
 }
 
-export interface FacturaItem {
+export interface FacturaItem extends FinancialAuditMetadata {
   id: string;
   numero: string; // e.g. "FAC-001"
   cliente: string;
@@ -172,6 +285,7 @@ export interface FacturaItem {
     importe: number;
   }[];
   importeTotal: number;
+  formaPago?: 'Efectivo' | 'Transferencia' | 'Mixto' | 'No aplica';
   observaciones?: string;
 }
 
@@ -224,6 +338,18 @@ export interface Receta {
   notas?: string; // Nombre alternativo Notas
 }
 
+export interface HistorialAuditoriaItem {
+  id: string;
+  fecha: string; // ISO timestamp
+  usuarioEmail: string;
+  nombreUsuario: string;
+  rol: 'Administrador' | 'Operador' | 'Lector';
+  accion: 'Acceso / Login' | 'Creación' | 'Modificación' | 'Anulación' | 'Eliminación' | 'Cambio de Rol';
+  modulo: string;
+  descripcion: string;
+  detalles?: string;
+}
+
 export interface AppData {
   meta: MetaConfig;
   repartos: RepartoSemanal[];
@@ -238,4 +364,5 @@ export interface AppData {
   justificaciones?: JustificacionDiferencia[];
   recetas?: Receta[];
   usuariosAutorizados?: UsuarioAutorizado[];
+  historialAuditoria?: HistorialAuditoriaItem[];
 }

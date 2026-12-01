@@ -8,7 +8,9 @@ import {
   CheckCircle2,
   Info,
   XCircle,
-  Cloud,
+  WifiOff,
+  RotateCcw,
+  ShieldAlert,
 } from 'lucide-react';
 
 export const SyncNotification: React.FC = () => {
@@ -20,7 +22,18 @@ export const SyncNotification: React.FC = () => {
     postponeAutoSync,
     dismissAutoSyncWarning,
     isSyncing,
+    isOnline,
+    isFirestoreReady,
+    pendingSyncOps,
+    retryPendingSync,
+    isCloudSyncModalOpen,
+    setIsCloudSyncModalOpen,
   } = useApp();
+
+  const conflictCount = pendingSyncOps.filter((op) => op.status === 'conflict').length;
+  const failedCount = pendingSyncOps.filter((op) => op.status === 'failed').length;
+  const pendingCount = pendingSyncOps.length;
+  const showPersistentBanner = !isCloudSyncModalOpen && (pendingCount > 0 || !isOnline || !isFirestoreReady);
 
   return (
     <>
@@ -67,7 +80,7 @@ export const SyncNotification: React.FC = () => {
                 mantener sincronizados todos los dispositivos y la web.
               </p>
               <p className="text-gray-600 text-[11px]">
-                ℹ️ <strong>¿Estás introduciendo datos o llenando un formulario?</strong> Posponla 10 minutos
+                <strong>¿Estás introduciendo datos o llenando un formulario?</strong> Posponla 10 minutos
                 para evitar cualquier interrupción o descarte de tus cambios actuales.
               </p>
             </div>
@@ -109,7 +122,70 @@ export const SyncNotification: React.FC = () => {
         </div>
       )}
 
-      {/* 2. Toast flotante de estado de sincronización */}
+      {/* 2. Indicador persistente solo cuando hay datos locales pendientes, conflicto o pérdida de conexión */}
+      {showPersistentBanner && (
+        <aside
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-40 max-w-sm animate-in slide-in-from-bottom-3 duration-200"
+        >
+          <div
+            className={`px-3.5 py-2.5 rounded-xl shadow-lg border flex items-center justify-between gap-2.5 text-xs font-semibold ${
+              conflictCount > 0 || failedCount > 0
+                ? 'bg-rose-50 border-rose-300 text-rose-950'
+                : 'bg-amber-50 border-amber-300 text-amber-950'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {conflictCount > 0 || failedCount > 0 ? (
+                <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+              ) : !isOnline ? (
+                <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              )}
+              <span className="truncate">
+                {conflictCount > 0
+                  ? `${conflictCount} conflicto(s) entre equipos`
+                  : failedCount > 0
+                  ? `${failedCount} error(es) de sincronización`
+                  : pendingCount > 0
+                  ? `${pendingCount} cambio(s) solo en navegador`
+                  : !isOnline
+                  ? 'Sin Internet — modo local activo'
+                  : 'Caché local — verificando Firestore'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {pendingCount > 0 && conflictCount === 0 && isOnline && (
+                <button
+                  type="button"
+                  onClick={() => retryPendingSync()}
+                  disabled={isSyncing}
+                  className="px-2 py-1 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <span>Reintentar</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsCloudSyncModalOpen(true)}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                  conflictCount > 0
+                    ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                    : 'bg-white hover:bg-amber-100 text-amber-900 border border-amber-300'
+                }`}
+              >
+                {conflictCount > 0 ? 'Resolver' : 'Ver cola'}
+              </button>
+            </div>
+          </div>
+        </aside>
+      )}
+
+      {/* 3. Toast flotante de estado de sincronización */}
       {syncStatusMessage && (
         <aside
           role="status"

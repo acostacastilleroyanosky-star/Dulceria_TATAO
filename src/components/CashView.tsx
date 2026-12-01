@@ -6,6 +6,7 @@ import {
   calculateDailyCashHistory,
   calculateReparto,
   getGananciaUnidad,
+  isActiveRecord,
 } from '../lib/calculations';
 import { toISODate } from '../utils/dateUtils';
 import { RepartoSemanal } from '../types';
@@ -58,11 +59,11 @@ export const CashView: React.FC = () => {
     const admin = data.meta.reparto?.administradorPct ?? 0.2;
     const duenos = data.meta.reparto?.duenos ?? ['Tatao', 'Carlos'];
 
-    return data.repartos.map((r) => {
+    return data.repartos.filter(isActiveRecord).map((r) => {
       if (r.estado === 'Pendiente') {
         // Calculate weekly sales gain dynamically
         const weekSales = data.ventas.filter(
-          (v) => v.fecha >= r.desde && v.fecha <= r.hasta
+          (v) => isActiveRecord(v) && v.fecha >= r.desde && v.fecha <= r.hasta
         );
         let dynamicGanancia = 0;
         weekSales.forEach((v) => {

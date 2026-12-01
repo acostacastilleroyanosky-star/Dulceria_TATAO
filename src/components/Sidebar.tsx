@@ -19,6 +19,7 @@ import {
   ChevronRight,
   BookOpen,
   UserCheck,
+  FlaskConical,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -43,8 +44,24 @@ const PRIMARY_MENU_ITEMS: MenuItem[] = [
   { name: 'Clientes', icon: Users },
 ];
 
+function getDynamicVersionLabel(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `v.3.${year}.${month}${day}`;
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({ isOpenMobile, onCloseMobile }) => {
-  const { currentModule, setCurrentModule, pendingAlertsCount, pendingRepartosCount, outOfStockRecetasCount } = useApp();
+  const { currentModule, setCurrentModule, pendingAlertsCount, pendingRepartosCount, outOfStockRecetasCount, currentUserRole } = useApp();
+  const [versionLabel, setVersionLabel] = useState<string>(() => getDynamicVersionLabel());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      const next = getDynamicVersionLabel();
+      setVersionLabel((prev) => (prev === next ? prev : next));
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   // Track expanded state of collapsible menus
   const isProductosActive =
@@ -241,6 +258,38 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpenMobile, onCloseMobile })
             )}
           </div>
 
+          {/* Menú Independiente de Estudio y Comparativa Contable (solo lectura) */}
+          <div className="pt-1 mt-1 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() => handleSelect('Estudio')}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium rounded-md transition-colors ${
+                currentModule === 'Estudio'
+                  ? 'bg-amber-500 text-slate-950 font-semibold shadow-xs'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+              title="Comparar cálculos oficiales actuales frente a estudio contable de costos reales"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <FlaskConical
+                  className={`w-4 h-4 shrink-0 ${
+                    currentModule === 'Estudio' ? 'text-slate-950' : 'text-amber-400'
+                  }`}
+                />
+                <span className="truncate">Estudio Contable</span>
+              </div>
+              <span
+                className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider shrink-0 ${
+                  currentModule === 'Estudio'
+                    ? 'bg-slate-950 text-amber-400'
+                    : 'bg-slate-800 text-amber-300 border border-slate-700'
+                }`}
+              >
+                Análisis
+              </span>
+            </button>
+          </div>
+
           {/* Menú Desplegable: AJUSTES (con Submenús: Usuarios, Alertas) */}
           <div className="pt-1 mt-1 border-t border-slate-800">
             <button
@@ -330,9 +379,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpenMobile, onCloseMobile })
         </nav>
 
         {/* Sidebar Footer */}
-        <div className="p-3 border-t border-slate-800 text-[10px] text-slate-400 text-center space-y-0.5">
+        <div className="p-3 border-t border-slate-800 text-[10px] text-slate-400 text-center space-y-1">
+          {currentUserRole && (
+            <div className="flex items-center justify-center gap-1.5 pb-0.5">
+              <span className="text-[10px] text-slate-400">Rol activo:</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  currentUserRole === 'Administrador'
+                    ? 'bg-amber-950/80 text-amber-300 border-amber-500/40'
+                    : currentUserRole === 'Operador'
+                    ? 'bg-blue-950/80 text-blue-300 border-blue-500/40'
+                    : 'bg-slate-800 text-slate-300 border-slate-700'
+                }`}
+              >
+                {currentUserRole}
+              </span>
+            </div>
+          )}
           <div>Dulcería TATAO &copy; 2026</div>
-          <div className="text-slate-500 font-mono">v. 1.2026.1128</div>
+          <div className="text-slate-500 font-mono">{versionLabel}</div>
         </div>
       </aside>
     </>

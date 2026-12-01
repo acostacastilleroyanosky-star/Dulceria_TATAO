@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { formatDate } from '../lib/calculations';
+import { formatDate, isActiveRecord } from '../lib/calculations';
 import { toISODate } from '../utils/dateUtils';
 import { Bell, AlertTriangle, ArrowRight, X, Clock, Landmark, BookOpen } from 'lucide-react';
 
@@ -43,7 +43,7 @@ export const AlertReminder: React.FC = () => {
   }, [repartoRemindedDate]);
 
   const pendingRepartos = useMemo(() => {
-    return (data.repartos || []).filter((r) => r.estado === 'Pendiente');
+    return (data.repartos || []).filter((r) => isActiveRecord(r) && r.estado === 'Pendiente');
   }, [data.repartos]);
 
   // Interval in ms for periodic reminder: 1 hour (60 minutes)

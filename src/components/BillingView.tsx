@@ -1,9 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { formatNumber, formatDate } from '../lib/calculations';
+import { formatNumber, formatDate, isActiveRecord, getUserDisplayName, formatAuditTimestamp } from '../lib/calculations';
 import { toISODate } from '../utils/dateUtils';
 import { FacturaItem, VentaVale } from '../types';
 import { ConfirmModal } from './ConfirmModal';
+import { useEscToClose } from '../hooks/useEscToClose';
 import {
   Plus,
   Search,
@@ -30,6 +31,7 @@ export const BillingView: React.FC = () => {
   // Filters for Billing view
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [clienteFiltro, setClienteFiltro] = useState<string>('Todos');
+  const [showAnulados, setShowAnulados] = useState<boolean>(false);
 
   // Pagination (20 rows per page)
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -46,6 +48,7 @@ export const BillingView: React.FC = () => {
   const [selectedVales, setSelectedVales] = useState<string[]>([]);
   const [modalNumero, setModalNumero] = useState<string>('');
   const [modalObservaciones, setModalObservaciones] = useState<string>('');
+  const [billingError, setBillingError] = useState<string>('');
 
   // View / Print Document Modal
   const [activeFactura, setActiveFactura] = useState<FacturaItem | null>(null);
@@ -53,6 +56,23 @@ export const BillingView: React.FC = () => {
 
   // Delete confirmation
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEscToClose(() => {
+    if (activeFactura) setActiveFactura(null);
+    else if (isNewModalOpen) setIsNewModalOpen(false);
+  });
+
+  const billedValeFacturaMap = useMemo(() => {
+    const map = new Map<string, string>();
+    (data.facturas || [])
+      .filter(isActiveRecord)
+      .forEach((f) => {
+        (f.valesIncluidos || []).forEach((vId) => {
+          if (!map.has(vId)) map.set(vId, f.numero);
+        });
+      });
+    return map;
+  }, [data.facturas]);
 
   const clientOptions = useMemo(() => {
     const list = Array.from(new Set(data.clientes.map((c) => c.nombre)));
@@ -86,28 +106,37 @@ export const BillingView: React.FC = () => {
     setSelectedVales([]);
     setModalNumero(getNextFacturaNumber());
     setModalObservaciones('');
+    setBillingError('');
     setIsNewModalOpen(true);
   };
 
-  // Filter vales available for the selected client in the modal date range
+  // Filter active vales available for the selected client in the modal date range
   const clientValesInRange = useMemo(() => {
     if (!modalCliente) return [];
     return data.ventas
-      .filter((v) => v.fecha >= modalDesde && v.fecha <= modalHasta)
+      .filter((v) => isActiveRecord(v) && v.fecha >= modalDesde && v.fecha <= modalHasta)
       .filter((v) => v.cliente === modalCliente)
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
   }, [data.ventas, modalCliente, modalDesde, modalHasta]);
 
-  // Select all / deselect all vales
+  const selectableClientVales = useMemo(
+    () => clientValesInRange.filter((v) => !billedValeFacturaMap.has(v.id)),
+    [clientValesInRange, billedValeFacturaMap]
+  );
+
+  // Select all / deselect all ONLY non-billed vales
   const handleToggleSelectAll = () => {
-    if (selectedVales.length === clientValesInRange.length) {
+    if (selectableClientVales.length === 0) return;
+    if (selectedVales.length === selectableClientVales.length) {
       setSelectedVales([]);
     } else {
-      setSelectedVales(clientValesInRange.map((v) => v.id));
+      setSelectedVales(selectableClientVales.map((v) => v.id));
     }
   };
 
   const handleToggleVale = (id: string) => {
+    if (billedValeFacturaMap.has(id)) return;
+    setBillingError('');
     setSelectedVales((prev) =>
       prev.includes(id) ? prev.filter((vId) => vId !== id) : [...prev, id]
     );
@@ -162,8 +191,12 @@ export const BillingView: React.FC = () => {
     }));
 
     const periodoVales = `${formatDate(modalDesde)} al ${formatDate(modalHasta)}`;
+    const hasEfec = liveSummary.markedVales.some((v) => (v.formaPago || 'Efectivo') === 'Efectivo');
+    const hasTrans = liveSummary.markedVales.some((v) => v.formaPago === 'Transferencia');
+    const resolvedFormaPago: FacturaItem['formaPago'] =
+      hasEfec && hasTrans ? 'Mixto' : hasTrans ? 'Transferencia' : 'Efectivo';
 
-    addFactura({
+    const res = addFactura({
       numero: modalNumero || getNextFacturaNumber(),
       cliente: modalCliente,
       telefono: modalTelefono,
@@ -175,8 +208,14 @@ export const BillingView: React.FC = () => {
       valesDetalle,
       productosConsolidados: liveSummary.productosConsolidados,
       importeTotal: liveSummary.totalAmount,
+      formaPago: resolvedFormaPago,
       observaciones: modalObservaciones,
     });
+
+    if (!res.ok) {
+      setBillingError(res.message || 'No se pudo emitir la factura.');
+      return;
+    }
 
     setIsNewModalOpen(false);
   };
@@ -185,6 +224,7 @@ export const BillingView: React.FC = () => {
   const filteredFacturas = useMemo(() => {
     const list = data.facturas || [];
     return list
+      .filter((f) => (showAnulados ? true : isActiveRecord(f)))
       .filter((f) => f.fecha >= fechaDesde && f.fecha <= fechaHasta)
       .filter((f) => (clienteFiltro === 'Todos' ? true : f.cliente === clienteFiltro))
       .filter((f) => {
@@ -197,12 +237,16 @@ export const BillingView: React.FC = () => {
         );
       })
       .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero.localeCompare(a.numero));
-  }, [data.facturas, fechaDesde, fechaHasta, clienteFiltro, searchTerm]);
+  }, [data.facturas, showAnulados, fechaDesde, fechaHasta, clienteFiltro, searchTerm]);
 
-  // Summary metric cards
-  const totalFacturas = filteredFacturas.length;
-  const clientesFacturadosCount = new Set(filteredFacturas.map((f) => f.cliente)).size;
-  const totalFacturadoSum = filteredFacturas.reduce((s, f) => s + f.importeTotal, 0);
+  // Summary metric cards (always active invoices only)
+  const activeFilteredFacturas = useMemo(
+    () => filteredFacturas.filter(isActiveRecord),
+    [filteredFacturas]
+  );
+  const totalFacturas = activeFilteredFacturas.length;
+  const clientesFacturadosCount = new Set(activeFilteredFacturas.map((f) => f.cliente)).size;
+  const totalFacturadoSum = activeFilteredFacturas.reduce((s, f) => s + f.importeTotal, 0);
 
   const totalPages = Math.ceil(filteredFacturas.length / pageSize) || 1;
   const paginatedFacturas = useMemo(() => {
@@ -306,6 +350,19 @@ export const BillingView: React.FC = () => {
                 className="w-36 h-7 px-2 text-xs border border-gray-300 rounded bg-white text-gray-800 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
               />
             </div>
+
+            <label className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none pl-1">
+              <input
+                type="checkbox"
+                checked={showAnulados}
+                onChange={(e) => {
+                  setCurrentPage(1);
+                  setShowAnulados(e.target.checked);
+                }}
+                className="rounded border-gray-300 text-rose-600 focus:ring-rose-500"
+              />
+              <span>Mostrar anulados</span>
+            </label>
           </div>
 
           <button
@@ -382,13 +439,33 @@ export const BillingView: React.FC = () => {
               ) : (
                 paginatedFacturas.map((item, index) => {
                   const consecutive = (currentPage - 1) * pageSize + index + 1;
+                  const isAnnulled = !isActiveRecord(item);
                   return (
-                    <tr key={item.id} className="hover:bg-slate-50 transition-colors">
+                    <tr
+                      key={item.id}
+                      className={`transition-colors ${
+                        isAnnulled ? 'bg-rose-50/40 text-gray-500' : 'hover:bg-slate-50'
+                      }`}
+                    >
                       <td className="py-2 px-3 text-center text-gray-400 font-mono text-[11px]">
                         {consecutive}
                       </td>
                       <td className="py-2 px-3 font-bold text-gray-900 font-mono">
-                        {item.numero}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={isAnnulled ? 'line-through text-rose-700' : ''}>
+                            {item.numero}
+                          </span>
+                          {item.formaPago && item.formaPago !== 'No aplica' && (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-sans font-semibold bg-slate-100 text-slate-700">
+                              {item.formaPago}
+                            </span>
+                          )}
+                          {isAnnulled && (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-sans font-bold bg-rose-100 text-rose-800">
+                              Anulada
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2 px-3 font-medium text-gray-900">{item.cliente}</td>
                       <td className="py-2 px-3 text-gray-700">{formatDate(item.fecha)}</td>
@@ -397,8 +474,23 @@ export const BillingView: React.FC = () => {
                         <div className="text-gray-400">
                           {item.valesDetalle.length} vale(s) incluidos
                         </div>
+                        {isAnnulled && (item.anuladoPor || item.motivoAnulacion) && (
+                          <div className="text-[10px] text-rose-700">
+                            Anulada{item.anuladoPor ? ` por ${item.anuladoPor}` : ''}
+                            {item.motivoAnulacion ? `: ${item.motivoAnulacion}` : ''}
+                          </div>
+                        )}
+                        {!isAnnulled && item.usuarioResponsable && (
+                          <div className="text-[10px] text-gray-400">
+                            Reg: {item.usuarioResponsable}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-2 px-3 text-right font-bold text-gray-900">
+                      <td
+                        className={`py-2 px-3 text-right font-bold ${
+                          isAnnulled ? 'line-through text-rose-700' : 'text-gray-900'
+                        }`}
+                      >
                         {formatNumber(item.importeTotal)}
                       </td>
                       <td className="py-2 px-3 text-center">
@@ -411,33 +503,37 @@ export const BillingView: React.FC = () => {
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveFactura(item);
-                              setTimeout(() => window.print(), 200);
-                            }}
-                            className="p-1 text-gray-500 hover:text-indigo-600 rounded transition-colors"
-                            title="Imprimir / PDF"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenWhatsApp(item)}
-                            className="p-1 text-gray-500 hover:text-emerald-600 rounded transition-colors"
-                            title="Enviar por WhatsApp"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletingId(item.id)}
-                            className="p-1 text-gray-400 hover:text-rose-600 rounded transition-colors"
-                            title="Eliminar factura"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!isAnnulled && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveFactura(item);
+                                  setTimeout(() => window.print(), 200);
+                                }}
+                                className="p-1 text-gray-500 hover:text-indigo-600 rounded transition-colors"
+                                title="Imprimir / PDF"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenWhatsApp(item)}
+                                className="p-1 text-gray-500 hover:text-emerald-600 rounded transition-colors"
+                                title="Enviar por WhatsApp"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingId(item.id)}
+                                className="p-1 text-gray-400 hover:text-rose-600 rounded transition-colors"
+                                title="Anular factura"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -577,11 +673,12 @@ export const BillingView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleToggleSelectAll}
-                  className="px-2 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded border border-indigo-200"
+                  disabled={selectableClientVales.length === 0}
+                  className="px-2 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-45 rounded border border-indigo-200"
                 >
-                  {selectedVales.length === clientValesInRange.length
+                  {selectableClientVales.length > 0 && selectedVales.length === selectableClientVales.length
                     ? 'Deseleccionar todos'
-                    : 'Seleccionar todos'}
+                    : `Seleccionar disponibles (${selectableClientVales.length})`}
                 </button>
               </div>
 
@@ -606,25 +703,36 @@ export const BillingView: React.FC = () => {
                       </tr>
                     ) : (
                       clientValesInRange.map((v) => {
+                        const alreadyBilledFac = billedValeFacturaMap.get(v.id);
                         const isChecked = selectedVales.includes(v.id);
                         return (
                           <tr
                             key={v.id}
-                            onClick={() => handleToggleVale(v.id)}
-                            className={`cursor-pointer transition-colors ${
-                              isChecked ? 'bg-amber-50/70' : 'hover:bg-slate-50'
+                            onClick={() => !alreadyBilledFac && handleToggleVale(v.id)}
+                            className={`transition-colors ${
+                              alreadyBilledFac
+                                ? 'bg-slate-100/80 text-gray-400 cursor-not-allowed'
+                                : isChecked
+                                ? 'bg-amber-50/70 cursor-pointer'
+                                : 'hover:bg-slate-50 cursor-pointer'
                             }`}
                           >
                             <td className="py-1.5 px-2 text-center">
                               <input
                                 type="checkbox"
+                                disabled={!!alreadyBilledFac}
                                 checked={isChecked}
                                 onChange={() => {}} // handled by row click
-                                className="rounded text-amber-600 focus:ring-amber-500"
+                                className="rounded text-amber-600 focus:ring-amber-500 disabled:opacity-40"
                               />
                             </td>
                             <td className="py-1.5 px-2 font-mono font-bold text-gray-900">
-                              #{v.vale}
+                              <div>#{v.vale}</div>
+                              {alreadyBilledFac && (
+                                <span className="inline-block text-[9px] font-sans font-semibold px-1 py-0.2 rounded bg-indigo-100 text-indigo-800">
+                                  {alreadyBilledFac}
+                                </span>
+                              )}
                             </td>
                             <td className="py-1.5 px-2 text-gray-700">{formatDate(v.fecha)}</td>
                             <td className="py-1.5 px-2 text-gray-600 truncate max-w-[200px]">
@@ -663,6 +771,12 @@ export const BillingView: React.FC = () => {
                 />
               </div>
 
+              {billingError && (
+                <div className="p-2 bg-rose-50 border border-rose-300 rounded text-[11px] font-semibold text-rose-800">
+                  {billingError}
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
                   type="button"
@@ -690,32 +804,38 @@ export const BillingView: React.FC = () => {
           <div className="bg-white rounded-lg shadow-2xl max-w-2xl w-full p-4 sm:p-6 space-y-4 max-h-[95vh] overflow-y-auto animate-in zoom-in-95 duration-150">
             {/* Action Bar (Top) */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3 print:hidden">
-              <span className="font-bold text-xs text-gray-500">DOCUMENTO DE FACTURA</span>
+              <span className="font-bold text-xs text-gray-500">
+                DOCUMENTO DE FACTURA {!isActiveRecord(activeFactura) ? '(ANULADA)' : ''}
+              </span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded flex items-center gap-1.5 transition-colors"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>Imprimir / PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleCopyMessage(activeFactura)}
-                  className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded flex items-center gap-1.5 transition-colors"
-                >
-                  {copiedWhatsapp ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                  <span>{copiedWhatsapp ? '¡Copiado!' : 'Copiar mensaje'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenWhatsApp(activeFactura)}
-                  className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded flex items-center gap-1.5 transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>WhatsApp</span>
-                </button>
+                {isActiveRecord(activeFactura) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded flex items-center gap-1.5 transition-colors"
+                    >
+                      <Printer className="w-4 h-4" />
+                      <span>Imprimir / PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyMessage(activeFactura)}
+                      className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded flex items-center gap-1.5 transition-colors"
+                    >
+                      {copiedWhatsapp ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                      <span>{copiedWhatsapp ? '¡Copiado!' : 'Copiar mensaje'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenWhatsApp(activeFactura)}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded flex items-center gap-1.5 transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>WhatsApp</span>
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setActiveFactura(null)}
@@ -728,6 +848,15 @@ export const BillingView: React.FC = () => {
 
             {/* Print Document Content */}
             <div id="factura-print-area" className="p-4 sm:p-6 bg-white border border-gray-200 rounded-lg space-y-5 text-gray-900">
+              {!isActiveRecord(activeFactura) && (
+                <div className="p-2.5 bg-rose-50 border border-rose-300 rounded text-center text-xs text-rose-800">
+                  <strong className="uppercase tracking-wider block">DOCUMENTO ANULADO</strong>
+                  <span>
+                    {activeFactura.anuladoPor ? `Anulada por ${activeFactura.anuladoPor}` : 'Factura anulada'}
+                    {activeFactura.motivoAnulacion ? ` — ${activeFactura.motivoAnulacion}` : ''}
+                  </span>
+                </div>
+              )}
               {/* Membrete "Dulcería TATAO" con eslogan */}
               <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
                 <div>
@@ -750,6 +879,11 @@ export const BillingView: React.FC = () => {
                   <div className="text-xs text-slate-500 mt-0.5">
                     Fecha de emisión: {formatDate(activeFactura.fecha)}
                   </div>
+                  {activeFactura.formaPago && activeFactura.formaPago !== 'No aplica' && (
+                    <div className="text-[11px] font-semibold text-slate-700 mt-0.5">
+                      Forma de pago: {activeFactura.formaPago}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -884,14 +1018,16 @@ export const BillingView: React.FC = () => {
         </div>
       )}
 
-      {/* Delete confirmation modal */}
+      {/* Annul confirmation modal */}
       <ConfirmModal
         isOpen={!!deletingId}
-        title="Eliminar Factura"
-        message="¿Estás seguro de que deseas eliminar esta factura? Los vales individuales de venta permanecerán intactos."
-        onConfirm={() => {
+        title="Anular Factura"
+        message="¿Estás seguro de que deseas anular esta factura? Se conservará en el historial y su numeración no se reutilizará; los vales de venta asociados seguirán activos."
+        confirmText="Anular Factura"
+        showReasonInput
+        onConfirm={(motivo) => {
           if (deletingId) {
-            deleteFactura(deletingId);
+            deleteFactura(deletingId, motivo);
             setDeletingId(null);
           }
         }}

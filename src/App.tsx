@@ -15,6 +15,7 @@ import { PricesView } from './components/PricesView';
 import { CustomersView } from './components/CustomersView';
 import { ProductsView } from './components/ProductsView';
 import { AlertsView } from './components/AlertsView';
+import { FinancialStudyView } from './components/FinancialStudyView';
 import { UsersView } from './components/UsersView';
 import { AlertReminder } from './components/AlertReminder';
 import { SyncNotification } from './components/SyncNotification';
@@ -22,7 +23,7 @@ import { CloudSyncModal } from './components/CloudSyncModal';
 import { Cloud, LogIn, LogOut, ShieldAlert, Loader2 } from 'lucide-react';
 
 const AuthGate: React.FC = () => {
-  const { accessStatus } = useApp();
+  const { accessStatus, accessDeniedReason, retryAccessCheck } = useApp();
   const { user, signInWithGoogle, signOut } = useAuth();
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
@@ -114,6 +115,49 @@ const AuthGate: React.FC = () => {
   }
 
   if (accessStatus === 'denied') {
+    const isOfflineDeny = accessDeniedReason === 'offline_verification';
+    const denyHeading = isOfflineDeny
+      ? 'Sin conexión para verificar acceso'
+      : 'Acceso no autorizado';
+
+    const renderDenyDetails = () => {
+      if (accessDeniedReason === 'unverified_email') {
+        return (
+          <>
+            La cuenta <strong className="text-gray-900">{user?.email}</strong> no tiene el correo
+            electrónico verificado en Google. Verifica tu correo o inicia sesión con otra cuenta
+            autorizada.
+          </>
+        );
+      }
+      if (accessDeniedReason === 'inactive') {
+        return (
+          <>
+            La cuenta <strong className="text-gray-900">{user?.email}</strong> está registrada pero
+            se encuentra <strong>Inactiva</strong>. Solicita a un Administrador que la active en el
+            módulo Usuarios.
+          </>
+        );
+      }
+      if (accessDeniedReason === 'offline_verification') {
+        return (
+          <>
+            No se pudo consultar tus permisos para{' '}
+            <strong className="text-gray-900">{user?.email}</strong> en Firebase Firestore por falta
+            de conexión. Comprueba tu Internet e inténtalo de nuevo.
+          </>
+        );
+      }
+      return (
+        <>
+          La cuenta <strong className="text-gray-900">{user?.email}</strong> aún no aparece activa en
+          los permisos sincronizados de Firebase Firestore. Si ya fue añadida en{' '}
+          <strong>Usuarios</strong>, solicita al Administrador pulsar{' '}
+          <strong>Sincronizar permisos</strong> desde su sesión.
+        </>
+      );
+    };
+
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
         <div className="bg-white border border-rose-200 rounded-2xl shadow-lg max-w-md w-full p-6 space-y-4 text-center">
@@ -121,20 +165,26 @@ const AuthGate: React.FC = () => {
             <ShieldAlert className="w-6 h-6" />
           </div>
           <div className="space-y-1.5">
-            <h2 className="text-base font-black text-gray-900">Acceso no autorizado</h2>
-            <p className="text-xs text-gray-600 leading-relaxed">
-              La cuenta <strong className="text-gray-900">{user?.email}</strong> no está registrada o
-              no está activa en la lista de Usuarios Autorizados de Dulcería TATAO.
-            </p>
+            <h2 className="text-base font-black text-gray-900">{denyHeading}</h2>
+            <p className="text-xs text-gray-600 leading-relaxed">{renderDenyDetails()}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => signOut()}
-            className="w-full py-2 px-4 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Cambiar de cuenta</span>
-          </button>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={() => retryAccessCheck()}
+              className="flex-1 py-2 px-4 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <span>Reintentar verificación</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="flex-1 py-2 px-4 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Cambiar de cuenta</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -173,6 +223,8 @@ const MainLayout: React.FC = () => {
         return <ProductsView />;
       case 'Alertas':
         return <AlertsView />;
+      case 'Estudio':
+        return <FinancialStudyView />;
       case 'Usuarios':
       case 'Ajustes':
         return <UsersView />;

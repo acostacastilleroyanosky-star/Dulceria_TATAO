@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { AlertTriangle } from 'lucide-react';
 
 interface ConfirmModalProps {
@@ -7,7 +7,10 @@ interface ConfirmModalProps {
   message: string;
   confirmText?: string;
   cancelText?: string;
-  onConfirm: () => void;
+  showReasonInput?: boolean;
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
+  onConfirm: (reason?: string) => void;
   onCancel: () => void;
 }
 
@@ -17,9 +20,20 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   message,
   confirmText = 'Eliminar',
   cancelText = 'Cancelar',
+  showReasonInput = false,
+  reasonLabel = 'Motivo de anulación (opcional)',
+  reasonPlaceholder = 'Describe brevemente el motivo para auditoría...',
   onConfirm,
   onCancel,
 }) => {
+  const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) {
+      setReason('');
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
@@ -30,6 +44,20 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           <span>{title}</span>
         </div>
         <p className="text-xs text-gray-600">{message}</p>
+        {showReasonInput && (
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-gray-700 block">
+              {reasonLabel}
+            </label>
+            <textarea
+              rows={2}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={reasonPlaceholder}
+              className="w-full p-2 text-xs border border-gray-300 rounded focus:outline-hidden focus:ring-1 focus:ring-rose-500"
+            />
+          </div>
+        )}
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
@@ -40,7 +68,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={onConfirm}
+            onClick={() => onConfirm(showReasonInput ? reason.trim() || undefined : undefined)}
             className="px-3 py-1.5 text-xs font-medium text-white bg-rose-600 hover:bg-rose-700 rounded transition-colors"
           >
             {confirmText}

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { formatNumber, formatDate } from '../lib/calculations';
+import { formatNumber, formatDate, isActiveRecord, getUserDisplayName, formatAuditTimestamp } from '../lib/calculations';
 import { toISODate } from '../utils/dateUtils';
 import { CategoriaGasto, FormaPago, GastoItem } from '../types';
 import { ConfirmModal } from './ConfirmModal';
@@ -16,7 +16,18 @@ interface DisplayGastoRow {
   formaPago: FormaPago;
   importe: number;
   generadoPor?: 'Producción' | 'Reparto';
+  loteId?: string;
+  repartoId?: string;
   rawIds: string[];
+  estadoRegistro?: 'Activo' | 'Anulado';
+  referenciaDocumental?: string;
+  usuarioResponsable?: string;
+  modificadoPor?: string;
+  anuladoPor?: string;
+  motivoAnulacion?: string;
+  fechaRegistro?: string;
+  fechaModificacion?: string;
+  fechaAnulacion?: string;
 }
 
 export const ExpensesView: React.FC = () => {
@@ -40,7 +51,10 @@ export const ExpensesView: React.FC = () => {
   ];
 
   const [selectedCategorias, setSelectedCategorias] = useState<CategoriaGasto[]>(categoriasList);
+  const [filtroFormaPago, setFiltroFormaPago] = useState<'Todas' | 'Efectivo' | 'Banco/Transferencia'>('Todas');
+  const [filtroOrigen, setFiltroOrigen] = useState<'Todos' | 'Manual' | 'Producción' | 'Reparto'>('Todos');
   const [isCatDropdownOpen, setIsCatDropdownOpen] = useState<boolean>(false);
+  const [showAnulados, setShowAnulados] = useState<boolean>(false);
   const catDropdownRef = useRef<HTMLDivElement>(null);
 
   // Pagination (20 rows)
@@ -55,6 +69,7 @@ export const ExpensesView: React.FC = () => {
   const [concepto, setConcepto] = useState<string>('');
   const [importe, setImporte] = useState<string>('');
   const [formaPago, setFormaPago] = useState<FormaPago>('Efectivo');
+  const [referenciaDocumental, setReferenciaDocumental] = useState<string>('');
 
   // Materias Primas specific fields
   const [mpProducto, setMpProducto] = useState<string>('');
@@ -99,7 +114,7 @@ export const ExpensesView: React.FC = () => {
     return data.gastos.filter((g) => g.fecha >= fechaDesde && g.fecha <= fechaHasta);
   }, [data.gastos, fechaDesde, fechaHasta]);
 
-  // Recuadros métricos superiores (4) calculados sobre el intervalo seleccionado:
+  // Recuadros métricos superiores (4) calculados únicamente sobre gastos Activos en el intervalo:
   // Salario (suma trabajadores + admin + dueños), Materiales (incluye Materias Primas), Electricidad, Limpieza
   const topMetrics = useMemo(() => {
     let salario = 0;
@@ -107,7 +122,7 @@ export const ExpensesView: React.FC = () => {
     let electricidad = 0;
     let limpieza = 0;
 
-    intervalGastos.forEach((g) => {
+    intervalGastos.filter(isActiveRecord).forEach((g) => {
       if (g.categoria === 'Salarios') {
         salario += g.importe;
       } else if (g.categoria === 'Materiales' || g.categoria === 'Materias Primas') {
@@ -122,21 +137,28 @@ export const ExpensesView: React.FC = () => {
     return { salario, materiales, electricidad, limpieza };
   }, [intervalGastos]);
 
-  // Consolidate worker salaries for table display:
-  // "En menú Gastos cuando el concepto sea Salario trabajadores no poner la cantidad de dulces vendidos,
-  // así los renglones serían mas estrechos y se vería mejor, tampoco Generado por ...."
+  // Consolidate active worker salaries for table display; keep annulled rows individual when showAnulados is enabled
   const consolidatedRows: DisplayGastoRow[] = useMemo(() => {
     const rows: DisplayGastoRow[] = [];
     const workerSalariesByDay: Record<string, GastoItem[]> = {};
 
     intervalGastos.forEach((g) => {
-      if (g.categoria === 'Salarios' && (g.tipoSalario === 'Trabajadores' || (!g.tipoSalario && g.concepto.startsWith('Salario ')))) {
+      const active = isActiveRecord(g);
+      if (!active && !showAnulados) {
+        return;
+      }
+
+      if (
+        active &&
+        g.categoria === 'Salarios' &&
+        (g.tipoSalario === 'Trabajadores' || (!g.tipoSalario && g.concepto.startsWith('Salario ')))
+      ) {
         if (!workerSalariesByDay[g.fecha]) {
           workerSalariesByDay[g.fecha] = [];
         }
         workerSalariesByDay[g.fecha].push(g);
       } else {
-        // Normal row or Reparto salary
+        // Normal row, Reparto salary, or individual annulled row
         let displayConcepto = g.concepto;
         if (g.tipoSalario === 'Administrador' || g.concepto.toLowerCase().includes('administrador')) {
           displayConcepto = 'Salario Administrador';
@@ -154,12 +176,23 @@ export const ExpensesView: React.FC = () => {
           formaPago: g.formaPago || 'Efectivo',
           importe: g.importe,
           generadoPor: g.generadoPor,
+          loteId: g.loteId,
+          repartoId: g.repartoId,
           rawIds: [g.id],
+          estadoRegistro: active ? 'Activo' : 'Anulado',
+          referenciaDocumental: g.referenciaDocumental,
+          usuarioResponsable: g.usuarioResponsable,
+          modificadoPor: g.modificadoPor,
+          anuladoPor: g.anuladoPor,
+          motivoAnulacion: g.motivoAnulacion,
+          fechaRegistro: g.fechaRegistro,
+          fechaModificacion: g.fechaModificacion,
+          fechaAnulacion: g.fechaAnulacion,
         });
       }
     });
 
-    // Consolidate worker salaries per day without subdetail or 'Generado por'
+    // Consolidate active worker salaries per day without subdetail or 'Generado por'
     Object.keys(workerSalariesByDay).forEach((day) => {
       const dayItems = workerSalariesByDay[day];
       const totalAmount = dayItems.reduce((s, it) => s + it.importe, 0);
@@ -171,19 +204,29 @@ export const ExpensesView: React.FC = () => {
         concepto: 'Salario trabajadores',
         formaPago: 'Efectivo',
         importe: totalAmount,
+        generadoPor: 'Producción',
         rawIds: dayItems.map((it) => it.id),
+        estadoRegistro: 'Activo',
       });
     });
 
-    // Filter by selected categories (multi-select Excel style)
-    const filtered =
-      selectedCategorias.length === categoriasList.length
-        ? rows
-        : rows.filter((r) => selectedCategorias.includes(r.categoria));
+    // Filter by selected categories, formaPago, and origen
+    const filtered = rows
+      .filter((r) =>
+        selectedCategorias.length === categoriasList.length
+          ? true
+          : selectedCategorias.includes(r.categoria)
+      )
+      .filter((r) => (filtroFormaPago === 'Todas' ? true : r.formaPago === filtroFormaPago))
+      .filter((r) => {
+        if (filtroOrigen === 'Todos') return true;
+        if (filtroOrigen === 'Manual') return !r.generadoPor;
+        return r.generadoPor === filtroOrigen;
+      });
 
     // Sort descending by date
     return filtered.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.keyId.localeCompare(a.keyId));
-  }, [intervalGastos, selectedCategorias]);
+  }, [intervalGastos, selectedCategorias, filtroFormaPago, filtroOrigen, showAnulados]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -191,7 +234,7 @@ export const ExpensesView: React.FC = () => {
       counts[c] = 0;
     });
     const workerDays = new Set<string>();
-    intervalGastos.forEach((g) => {
+    intervalGastos.filter(isActiveRecord).forEach((g) => {
       if (
         g.categoria === 'Salarios' &&
         (g.tipoSalario === 'Trabajadores' || (!g.tipoSalario && g.concepto.startsWith('Salario ')))
@@ -232,12 +275,13 @@ export const ExpensesView: React.FC = () => {
     setMpUnidad('saco');
     setImporte('');
     setFormaPago('Efectivo');
+    setReferenciaDocumental('');
     setIsModalOpen(true);
   };
 
   // Open modal to edit existing manual expense
   const handleOpenEdit = (item: DisplayGastoRow) => {
-    if (item.generadoPor) return; // Read-only
+    if (item.generadoPor || item.estadoRegistro === 'Anulado') return; // Read-only
     setEditingId(item.keyId);
     setFecha(item.fecha);
     setCategoria(item.categoria);
@@ -256,6 +300,7 @@ export const ExpensesView: React.FC = () => {
 
     setImporte(String(item.importe));
     setFormaPago(item.formaPago);
+    setReferenciaDocumental(item.referenciaDocumental || '');
     setIsModalOpen(true);
   };
 
@@ -277,6 +322,7 @@ export const ExpensesView: React.FC = () => {
     }
 
     if (!fecha || !finalConcepto || isNaN(impNum) || impNum <= 0) return;
+    const cleanRef = referenciaDocumental.trim() || undefined;
 
     if (editingId) {
       updateGasto(editingId, {
@@ -285,6 +331,7 @@ export const ExpensesView: React.FC = () => {
         concepto: finalConcepto,
         importe: impNum,
         formaPago,
+        referenciaDocumental: cleanRef,
       });
     } else {
       addGasto({
@@ -293,6 +340,7 @@ export const ExpensesView: React.FC = () => {
         concepto: finalConcepto,
         importe: impNum,
         formaPago,
+        referenciaDocumental: cleanRef,
       });
     }
 
@@ -441,6 +489,52 @@ export const ExpensesView: React.FC = () => {
                 </div>
               )}
             </div>
+
+            <div className="flex items-center gap-1 text-xs">
+              <label className="text-gray-500 font-medium">Pago:</label>
+              <select
+                value={filtroFormaPago}
+                onChange={(e) => {
+                  setCurrentPage(1);
+                  setFiltroFormaPago(e.target.value as 'Todas' | 'Efectivo' | 'Banco/Transferencia');
+                }}
+                className="h-7 px-2 text-xs border border-gray-300 rounded bg-white text-gray-800 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+              >
+                <option value="Todas">Todas</option>
+                <option value="Efectivo">Efectivo</option>
+                <option value="Banco/Transferencia">Banco/Transferencia</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1 text-xs">
+              <label className="text-gray-500 font-medium">Origen:</label>
+              <select
+                value={filtroOrigen}
+                onChange={(e) => {
+                  setCurrentPage(1);
+                  setFiltroOrigen(e.target.value as 'Todos' | 'Manual' | 'Producción' | 'Reparto');
+                }}
+                className="h-7 px-2 text-xs border border-gray-300 rounded bg-white text-gray-800 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+              >
+                <option value="Todos">Todos</option>
+                <option value="Manual">Manual</option>
+                <option value="Producción">Producción</option>
+                <option value="Reparto">Reparto</option>
+              </select>
+            </div>
+
+            <label className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none pl-1">
+              <input
+                type="checkbox"
+                checked={showAnulados}
+                onChange={(e) => {
+                  setCurrentPage(1);
+                  setShowAnulados(e.target.checked);
+                }}
+                className="rounded border-gray-300 text-rose-600 focus:ring-rose-500"
+              />
+              <span>Mostrar anulados</span>
+            </label>
           </div>
 
           <button
@@ -509,7 +603,7 @@ export const ExpensesView: React.FC = () => {
       <div className="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
-            <thead>
+             <thead>
               <tr className="bg-slate-50 border-b border-gray-200 text-gray-600 font-semibold">
                 <th className="py-2 px-3 w-12 text-center">No.</th>
                 <th className="py-2 px-3 w-28">Fecha</th>
@@ -517,13 +611,14 @@ export const ExpensesView: React.FC = () => {
                 <th className="py-2 px-3">Concepto</th>
                 <th className="py-2 px-3 w-28">Pago</th>
                 <th className="py-2 px-3 text-right w-32">Importe</th>
+                <th className="py-2 px-3 w-36">Usuario / Registro</th>
                 <th className="py-2 px-3 text-center w-28">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {paginatedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-gray-500">
+                  <td colSpan={8} className="py-8 text-center text-gray-500">
                     <p className="text-xs">No hay gastos registrados en este período.</p>
                     <button
                       type="button"
@@ -538,9 +633,15 @@ export const ExpensesView: React.FC = () => {
                 paginatedRows.map((item, index) => {
                   const consecutive = (currentPage - 1) * pageSize + index + 1;
                   const isReadOnly = !!item.generadoPor;
+                  const isAnnulled = item.estadoRegistro === 'Anulado';
 
                   return (
-                    <tr key={item.keyId} className="hover:bg-slate-50 transition-colors">
+                    <tr
+                      key={item.keyId}
+                      className={`transition-colors ${
+                        isAnnulled ? 'bg-rose-50/40 text-gray-500' : 'hover:bg-slate-50'
+                      }`}
+                    >
                       <td className="py-2 px-3 text-center text-gray-400 font-mono text-[11px]">
                         {consecutive}
                       </td>
@@ -565,8 +666,15 @@ export const ExpensesView: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-2 px-3 font-medium text-gray-900">
-                        <div className="flex items-center gap-1.5">
-                          <span>{item.concepto}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={isAnnulled ? 'line-through text-rose-700' : ''}>
+                            {item.concepto}
+                          </span>
+                          {isAnnulled && (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-rose-100 text-rose-800">
+                              Anulado
+                            </span>
+                          )}
                           {isReadOnly && item.concepto !== 'Salario trabajadores' && (
                             <span className="text-[10px] px-1 py-0.2 rounded bg-gray-100 text-gray-500 font-normal italic flex items-center gap-0.5">
                               <Lock className="w-2.5 h-2.5" />
@@ -577,6 +685,19 @@ export const ExpensesView: React.FC = () => {
                         {item.subdetalle && item.concepto !== 'Salario trabajadores' && (
                           <div className="text-[10px] text-gray-600 italic mt-0.5">
                             {item.subdetalle}
+                          </div>
+                        )}
+                        {(item.referenciaDocumental || item.loteId || item.repartoId) && (
+                          <div className="text-[10px] text-gray-500 italic mt-0.5 flex flex-wrap gap-2">
+                            {item.referenciaDocumental && <span>Ref: {item.referenciaDocumental}</span>}
+                            {item.loteId && <span className="font-mono text-indigo-700">Lote: {item.loteId}</span>}
+                            {item.repartoId && <span className="font-mono text-indigo-700">Reparto: {item.repartoId}</span>}
+                          </div>
+                        )}
+                        {isAnnulled && (item.anuladoPor || item.motivoAnulacion) && (
+                          <div className="text-[10px] text-rose-700 mt-0.5">
+                            Anulado{item.anuladoPor ? ` por ${getUserDisplayName(item.anuladoPor)}` : ''}
+                            {item.motivoAnulacion ? `: ${item.motivoAnulacion}` : ''}
                           </div>
                         )}
                       </td>
@@ -591,11 +712,34 @@ export const ExpensesView: React.FC = () => {
                           {item.formaPago}
                         </span>
                       </td>
-                      <td className="py-2 px-3 text-right font-bold text-gray-900">
+                      <td
+                        className={`py-2 px-3 text-right font-bold ${
+                          isAnnulled ? 'line-through text-rose-700' : 'text-gray-900'
+                        }`}
+                      >
                         {formatNumber(item.importe)}
                       </td>
+                      <td className="py-2 px-3 text-gray-700 font-mono text-[11px]">
+                        <div className="font-bold text-slate-900">
+                          {getUserDisplayName(item.usuarioResponsable || item.modificadoPor)}
+                        </div>
+                        <div className="text-[10px] text-gray-500">
+                          {item.modificadoPor
+                            ? `Act: ${formatAuditTimestamp(item.fechaModificacion)}`
+                            : `Reg: ${formatAuditTimestamp(item.fechaRegistro, item.fecha)}`}
+                        </div>
+                        {isAnnulled && item.anuladoPor && (
+                          <div className="text-[10px] text-rose-700">
+                            Anul: {getUserDisplayName(item.anuladoPor)} ({formatAuditTimestamp(item.fechaAnulacion)})
+                          </div>
+                        )}
+                      </td>
                       <td className="py-2 px-3 text-center">
-                        {isReadOnly ? (
+                        {isAnnulled ? (
+                          <span className="text-[10px] font-semibold text-rose-700 italic">
+                            Anulado
+                          </span>
+                        ) : isReadOnly ? (
                           <span className="text-[11px] text-gray-500 italic">Solo lectura</span>
                         ) : (
                           <div className="flex items-center justify-center gap-1">
@@ -611,7 +755,7 @@ export const ExpensesView: React.FC = () => {
                               type="button"
                               onClick={() => setDeletingId(item.keyId)}
                               className="p-1 text-gray-500 hover:text-rose-600 rounded transition-colors"
-                              title="Eliminar gasto"
+                              title="Anular gasto"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -802,6 +946,19 @@ export const ExpensesView: React.FC = () => {
                 </select>
               </div>
 
+              <div>
+                <label className="font-semibold text-gray-700 block mb-0.5">
+                  Referencia documental (opcional):
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej. Recibo #12, Factura proveedor..."
+                  value={referenciaDocumental}
+                  onChange={(e) => setReferenciaDocumental(e.target.value)}
+                  className="w-full h-8 px-2 border border-gray-300 rounded focus:ring-1 focus:ring-amber-500"
+                />
+              </div>
+
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
                   type="button"
@@ -822,14 +979,16 @@ export const ExpensesView: React.FC = () => {
         </div>
       )}
 
-      {/* Delete confirmation modal */}
+      {/* Annul confirmation modal */}
       <ConfirmModal
         isOpen={!!deletingId}
-        title="Eliminar Gasto"
-        message="¿Estás seguro de que deseas eliminar este gasto?"
-        onConfirm={() => {
+        title="Anular Gasto"
+        message="¿Estás seguro de que deseas anular este gasto? Se conservará en el historial como Anulado y dejará de afectar los cálculos."
+        confirmText="Anular Gasto"
+        showReasonInput
+        onConfirm={(motivo) => {
           if (deletingId) {
-            deleteGasto(deletingId);
+            deleteGasto(deletingId, motivo);
             setDeletingId(null);
           }
         }}

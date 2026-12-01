@@ -1,4 +1,42 @@
-import { Producto, MetaConfig, VentaVale, ProduccionLote, GastoItem, CajaConfig, RepartoSemanal, JustificacionDiferencia, AlmacenItem, Receta } from '../types';
+import { Producto, MetaConfig, VentaVale, ProduccionLote, GastoItem, CajaConfig, RepartoSemanal, JustificacionDiferencia, AlmacenItem, Receta, EstadoRegistro } from '../types';
+
+/**
+ * Legacy records without estadoRegistro are considered active by default.
+ */
+export function isActiveRecord(item?: { estadoRegistro?: EstadoRegistro } | null): boolean {
+  return item?.estadoRegistro !== 'Anulado';
+}
+
+export function getUserDisplayName(email?: string): string {
+  if (!email) return 'yanosky';
+  const clean = email.trim().toLowerCase();
+  const map: Record<string, string> = {
+    'acostacastilleroyanosky@gmail.com': 'yanosky',
+    'lauramarthaqt98@gmail.com': 'laura',
+    'cakesjoselaura@gmail.com': 'tatao',
+    'dulceriatatao@gmail.com': 'soporte',
+  };
+  if (map[clean]) return map[clean];
+  const atIdx = clean.indexOf('@');
+  return atIdx > 0 ? clean.substring(0, atIdx) : clean;
+}
+
+export function formatAuditTimestamp(isoString?: string, fallbackDate?: string): string {
+  if (isoString) {
+    try {
+      const d = new Date(isoString);
+      if (!isNaN(d.getTime())) {
+        const datePart = d.toLocaleDateString('es-CU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        const timePart = d.toLocaleTimeString('es-CU', { hour: '2-digit', minute: '2-digit' });
+        return `${datePart} ${timePart}`;
+      }
+    } catch {}
+  }
+  if (fallbackDate) {
+    return `${fallbackDate} 00:00`;
+  }
+  return '—';
+}
 
 /**
  * Formats a numeric amount according to locale es-CU with thousands separator and two decimal places.
@@ -124,9 +162,12 @@ export function calculateProductSummary(
   meta: MetaConfig,
   productosList: Producto[]
 ): { items: ProductSummary[]; total: ProductSummary } {
+  const activeVentas = ventasFiltradas.filter(isActiveRecord);
+  const activeProduccion = produccionFiltrada.filter(isActiveRecord);
+
   // Aggregate sales by product
   const salesByProduct: Record<string, { vendido: number; ingresos: number; ganancia: number }> = {};
-  ventasFiltradas.forEach((v) => {
+  activeVentas.forEach((v) => {
     v.lineas.forEach((line) => {
       const p = line.producto;
       if (!salesByProduct[p]) {
@@ -141,7 +182,7 @@ export function calculateProductSummary(
 
   // Aggregate production by product
   const prodByProduct: Record<string, { producido: number; salarios: number }> = {};
-  produccionFiltrada.forEach((p) => {
+  activeProduccion.forEach((p) => {
     const prodName = p.producto;
     if (!prodByProduct[prodName]) {
       prodByProduct[prodName] = { producido: 0, salarios: 0 };
@@ -234,9 +275,12 @@ export function calculateDailyOperations(
   produccionFiltrada: ProduccionLote[],
   meta: MetaConfig
 ): DailyOperationDetail[] {
+  const activeVentas = ventasFiltradas.filter(isActiveRecord);
+  const activeProduccion = produccionFiltrada.filter(isActiveRecord);
+
   const datesSet = new Set<string>();
-  ventasFiltradas.forEach((v) => datesSet.add(v.fecha));
-  produccionFiltrada.forEach((p) => datesSet.add(p.fecha));
+  activeVentas.forEach((v) => datesSet.add(v.fecha));
+  activeProduccion.forEach((p) => datesSet.add(p.fecha));
 
   const sortedDates = Array.from(datesSet).sort();
 
@@ -247,8 +291,8 @@ export function calculateDailyOperations(
     const dateObj = new Date(fecha + 'T12:00:00');
     const diaNombre = DIAS_SEMANA[dateObj.getDay()];
 
-    const vDia = ventasFiltradas.filter((v) => v.fecha === fecha);
-    const pDia = produccionFiltrada.filter((p) => p.fecha === fecha);
+    const vDia = activeVentas.filter((v) => v.fecha === fecha);
+    const pDia = activeProduccion.filter((p) => p.fecha === fecha);
 
     // Units produced excluding Masas (per prompt rule: Masas no cuenta como unidad)
     const unidProducidas = pDia
@@ -332,10 +376,10 @@ export function calculateReconciliation(
   netGlobal: number;
   desglosePorDulce: ReconciliationCandy[];
 } {
-  // Exclude Masas
-  const prodSinMasas = allProduccion.filter((p) => p.producto !== 'Masas');
+  // Exclude Masas and annulled records
+  const prodSinMasas = allProduccion.filter((p) => isActiveRecord(p) && p.producto !== 'Masas');
   const salesSinMasas: { fecha: string; producto: string; cantidad: number }[] = [];
-  allVentas.forEach((v) => {
+  allVentas.filter(isActiveRecord).forEach((v) => {
     v.lineas.forEach((l) => {
       if (l.producto !== 'Masas') {
         salesSinMasas.push({ fecha: v.fecha, producto: l.producto, cantidad: l.cantidad });
@@ -494,6 +538,9 @@ export function calculateDailyCashHistory(
   let totElec = 0;
   let totGastos = 0;
 
+  const activeVentas = ventas.filter(isActiveRecord);
+  const activeGastos = gastos.filter(isActiveRecord);
+
   while (dCur <= dEnd) {
     const yyyy = dCur.getFullYear();
     const mm = String(dCur.getMonth() + 1).padStart(2, '0');
@@ -501,12 +548,12 @@ export function calculateDailyCashHistory(
     const fStr = `${yyyy}-${mm}-${dd}`;
 
     // Ventas on this day
-    const ventasDia = ventas
+    const ventasDia = activeVentas
       .filter((v) => v.fecha === fStr)
       .reduce((s, v) => s + v.importeTotal, 0);
 
-    // Only expenses paid in Efectivo
-    const gastosEfectivo = gastos.filter(
+    // Only active expenses paid in Efectivo
+    const gastosEfectivo = activeGastos.filter(
       (g) => g.fecha === fStr && (g.formaPago === 'Efectivo' || !g.formaPago)
     );
 
@@ -662,3 +709,62 @@ export function getRecetaAgotados(
 
   return agotados;
 }
+
+/**
+ * Calculates the proportional cost of an ingredient portion with unit conversion
+ * (kg <-> g <-> lb using Cuban 0.46 kg standard, L <-> ml).
+ */
+export function calculatePortionCost(
+  materialPrice: number,
+  materialPackageSize: number,
+  materialUnit: string,
+  portionQuantity: number,
+  portionUnit: string
+): number {
+  if (materialPackageSize <= 0 || materialPrice <= 0 || portionQuantity <= 0) return 0;
+
+  const matUnit = (materialUnit || '').trim().toLowerCase();
+  const porUnit = (portionUnit || '').trim().toLowerCase();
+
+  if (matUnit === porUnit) {
+    return (portionQuantity / materialPackageSize) * materialPrice;
+  }
+
+  // Weight conversions: kg <-> g <-> lb
+  if (matUnit === 'kg' && porUnit === 'g') {
+    const portionInKg = portionQuantity / 1000;
+    return (portionInKg / materialPackageSize) * materialPrice;
+  }
+  if (matUnit === 'g' && porUnit === 'kg') {
+    const portionInG = portionQuantity * 1000;
+    return (portionInG / materialPackageSize) * materialPrice;
+  }
+  if (matUnit === 'kg' && (porUnit === 'lb' || porUnit === 'lbs' || porUnit === 'libras' || porUnit === 'libra')) {
+    const portionInKg = portionQuantity * 0.46; // Cuban pound standard
+    return (portionInKg / materialPackageSize) * materialPrice;
+  }
+  if ((matUnit === 'lb' || matUnit === 'lbs' || matUnit === 'libras' || matUnit === 'libra') && porUnit === 'g') {
+    const portionInLb = portionQuantity / 460;
+    return (portionInLb / materialPackageSize) * materialPrice;
+  }
+  if ((matUnit === 'lb' || matUnit === 'lbs' || matUnit === 'libras' || matUnit === 'libra') && porUnit === 'kg') {
+    const portionInLb = portionQuantity / 0.46;
+    return (portionInLb / materialPackageSize) * materialPrice;
+  }
+
+  // Volume conversions: L <-> ml
+  if (
+    (matUnit === 'l' || matUnit === 'litro' || matUnit === 'litros') &&
+    (porUnit === 'ml' || porUnit === 'mililitros')
+  ) {
+    const portionInL = portionQuantity / 1000;
+    return (portionInL / materialPackageSize) * materialPrice;
+  }
+  if (matUnit === 'ml' && (porUnit === 'l' || porUnit === 'litro' || porUnit === 'litros')) {
+    const portionInMl = portionQuantity * 1000;
+    return (portionInMl / materialPackageSize) * materialPrice;
+  }
+
+  return (portionQuantity / materialPackageSize) * materialPrice;
+}
+

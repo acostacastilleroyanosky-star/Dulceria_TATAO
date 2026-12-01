@@ -5,7 +5,7 @@ import { toISODate } from '../utils/dateUtils';
 import { AlmacenItem } from '../types';
 import { ConfirmModal } from './ConfirmModal';
 import { useEscToClose } from '../hooks/useEscToClose';
-import { Plus, Minus, FileText, Edit2, Trash2, RotateCcw } from 'lucide-react';
+import { Plus, Minus, FileText, Edit2, Trash2, RotateCcw, AlertTriangle } from 'lucide-react';
 
 // Extrae factor numérico y unidad de medida desde el texto de Presentación (ej. "Sacos de 25 kg" -> { factor: 25, unidad: "kg" })
 function parsePresentacion(presentacion: string): {
@@ -49,6 +49,7 @@ function getItemPresentacionFactor(item: AlmacenItem): number {
 export const WarehouseView: React.FC = () => {
   const {
     data,
+    currentUserRole,
     addAlmacenItem,
     updateAlmacenItem,
     deleteAlmacenItem,
@@ -63,6 +64,7 @@ export const WarehouseView: React.FC = () => {
   const [newPresentacion, setNewPresentacion] = useState<string>('');
   const [newCantidad, setNewCantidad] = useState<string>('');
   const [newPrecio, setNewPrecio] = useState<string>('');
+  const [newStockMinimo, setNewStockMinimo] = useState<string>('');
   const [newFechaEntrada, setNewFechaEntrada] = useState<string>(toISODate(new Date()));
 
   // Edit item modal
@@ -73,6 +75,7 @@ export const WarehouseView: React.FC = () => {
   const [editUnidad, setEditUnidad] = useState<string>('');
   const [editCantidad, setEditCantidad] = useState<string>('0');
   const [editPrecio, setEditPrecio] = useState<string>('0');
+  const [editStockMinimo, setEditStockMinimo] = useState<string>('');
   const [editFechaEntrada, setEditFechaEntrada] = useState<string>(toISODate(new Date()));
 
   // Quick movement modal (+ Entrada / − Salida)
@@ -80,10 +83,14 @@ export const WarehouseView: React.FC = () => {
     item: AlmacenItem;
     tipo: 'Entrada' | 'Salida';
   } | null>(null);
+  const [movSubtipo, setMovSubtipo] = useState<string>('Compra');
   const [movCantidad, setMovCantidad] = useState<string>('');
   const [movConcepto, setMovConcepto] = useState<string>('');
   const [movComprobante, setMovComprobante] = useState<string>('');
   const [movFecha, setMovFecha] = useState<string>(toISODate(new Date()));
+  const [movAllowExcess, setMovAllowExcess] = useState<boolean>(false);
+  const [movJustificacion, setMovJustificacion] = useState<string>('');
+  const [movError, setMovError] = useState<string>('');
 
   // Tarjeta de Estiba modal
   const [kardexItem, setKardexItem] = useState<AlmacenItem | null>(null);
@@ -181,6 +188,7 @@ export const WarehouseView: React.FC = () => {
     setNewPresentacion('');
     setNewCantidad('');
     setNewPrecio('');
+    setNewStockMinimo('');
     setNewFechaEntrada(toISODate(new Date()));
     setIsNewModalOpen(true);
   };
@@ -193,6 +201,9 @@ export const WarehouseView: React.FC = () => {
     const price = parseFloat(newPrecio);
     if (isNaN(cant) || cant < 0 || isNaN(price) || price < 0) return;
 
+    const parsedMin = parseFloat(newStockMinimo);
+    const stockMinimo = newStockMinimo.trim() !== '' && !isNaN(parsedMin) && parsedMin >= 0 ? parsedMin : undefined;
+
     const { factor, unidad } = parsedNewPresentacion;
     const existenciaTotal = cant * factor;
 
@@ -204,6 +215,7 @@ export const WarehouseView: React.FC = () => {
       contenidoTotal: factor,
       existencia: existenciaTotal,
       precio: price,
+      stockMinimo,
       fechaConteo: newFechaEntrada || toISODate(new Date()),
     });
 
@@ -221,6 +233,7 @@ export const WarehouseView: React.FC = () => {
     setEditUnidad(item.unidad);
     setEditCantidad(String(Number(cant.toFixed(4))));
     setEditPrecio(String(item.precio ?? 0));
+    setEditStockMinimo(item.stockMinimo !== undefined && item.stockMinimo !== null ? String(item.stockMinimo) : '');
     setEditFechaEntrada(item.fechaConteo || toISODate(new Date()));
   };
 
@@ -231,6 +244,9 @@ export const WarehouseView: React.FC = () => {
     const cant = parseFloat(editCantidad);
     const price = parseFloat(editPrecio);
     if (isNaN(cant) || cant < 0 || isNaN(price) || price < 0) return;
+
+    const parsedMin = parseFloat(editStockMinimo);
+    const stockMinimo = editStockMinimo.trim() !== '' && !isNaN(parsedMin) && parsedMin >= 0 ? parsedMin : undefined;
 
     const existenciaTotal = cant * editFactorResuelto;
     const resolvedFecha = editFechaEntrada || editingItem.fechaConteo || toISODate(new Date());
@@ -243,6 +259,7 @@ export const WarehouseView: React.FC = () => {
       contenidoTotal: editFactorResuelto,
       existencia: existenciaTotal,
       precio: price,
+      stockMinimo,
       fechaConteo: resolvedFecha,
       movimientos: (editingItem.movimientos || []).map((m) =>
         m.comprobante === 'INICIAL' ? { ...m, fecha: resolvedFecha } : m
@@ -255,10 +272,14 @@ export const WarehouseView: React.FC = () => {
   // Open Movement modal
   const handleOpenMovement = (item: AlmacenItem, tipo: 'Entrada' | 'Salida') => {
     setMovementModal({ item, tipo });
+    setMovSubtipo(tipo === 'Entrada' ? 'Compra' : 'Consumo producción');
     setMovCantidad('');
     setMovConcepto(tipo === 'Entrada' ? 'Compra de materia prima' : 'Consumo en producción');
     setMovComprobante('');
     setMovFecha(toISODate(new Date()));
+    setMovAllowExcess(false);
+    setMovJustificacion('');
+    setMovError('');
   };
 
   const handleSaveMovement = (e: React.FormEvent) => {
@@ -266,16 +287,28 @@ export const WarehouseView: React.FC = () => {
     if (!movementModal) return;
 
     const cant = parseFloat(movCantidad);
-    if (isNaN(cant) || cant <= 0) return;
+    if (isNaN(cant) || cant <= 0) {
+      setMovError('Ingresa una cantidad mayor que cero.');
+      return;
+    }
 
-    addMovimientoAlmacen(
+    const res = addMovimientoAlmacen(
       movementModal.item.id,
       movementModal.tipo,
       cant,
       movConcepto.trim() || (movementModal.tipo === 'Entrada' ? 'Entrada' : 'Salida'),
       movComprobante.trim(),
-      movFecha
+      movFecha,
+      {
+        allowExcessAdjustment: movAllowExcess,
+        justificacion: movJustificacion.trim() || undefined,
+      }
     );
+
+    if (!res.ok) {
+      setMovError(res.message || 'No se pudo registrar el movimiento de almacén.');
+      return;
+    }
 
     // If kardex is open for this item, refresh it
     if (kardexItem && kardexItem.id === movementModal.item.id) {
@@ -351,6 +384,8 @@ export const WarehouseView: React.FC = () => {
                   const cantPresentaciones = existencia / factor;
                   const itemImporte = cantPresentaciones * itemPrecio;
                   const isAgotado = existencia <= 0;
+                  const stockMinimo = Number(item.stockMinimo) || 0;
+                  const isBajoMinimo = !isAgotado && stockMinimo > 0 && existencia <= stockMinimo;
 
                   return (
                     <tr
@@ -358,6 +393,8 @@ export const WarehouseView: React.FC = () => {
                       className={`transition-colors ${
                         isAgotado
                           ? 'bg-rose-50/90 hover:bg-rose-100/75'
+                          : isBajoMinimo
+                          ? 'bg-amber-50/60 hover:bg-amber-100/60'
                           : 'hover:bg-slate-50'
                       }`}
                     >
@@ -384,6 +421,12 @@ export const WarehouseView: React.FC = () => {
                           {isAgotado && (
                             <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700">
                               · Agotado
+                            </span>
+                          )}
+                          {isBajoMinimo && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                              <AlertTriangle className="w-3 h-3 text-amber-700" />
+                              Bajo mínimo (Mín: {formatNumber(stockMinimo)} {item.unidad})
                             </span>
                           )}
                         </div>
@@ -642,9 +685,30 @@ export const WarehouseView: React.FC = () => {
       )}
 
       {/* Modal Registrar Movimiento (Entrada o Salida) */}
-      {movementModal && (
+      {movementModal && (() => {
+        const parsedMovCant = parseFloat(movCantidad);
+        const exceedsStock =
+          movementModal.tipo === 'Salida' &&
+          !isNaN(parsedMovCant) &&
+          parsedMovCant > movementModal.item.existencia + 1e-9;
+        const canAuthorizeExcess =
+          !currentUserRole || currentUserRole === 'Administrador' || currentUserRole === 'Operador';
+        const subtypeOptions =
+          movementModal.tipo === 'Entrada'
+            ? [
+                { id: 'Compra', label: 'Compra', defaultConcepto: 'Compra de materia prima' },
+                { id: 'Ajuste (+)', label: 'Ajuste (+)', defaultConcepto: 'Ajuste positivo de inventario' },
+                { id: 'Devolución', label: 'Devolución', defaultConcepto: 'Devolución a almacén' },
+              ]
+            : [
+                { id: 'Consumo producción', label: 'Consumo producción', defaultConcepto: 'Consumo en producción' },
+                { id: 'Merma', label: 'Merma', defaultConcepto: 'Merma o deterioro de material' },
+                { id: 'Ajuste (-)', label: 'Ajuste (-)', defaultConcepto: 'Ajuste negativo de inventario' },
+              ];
+
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white rounded-lg shadow-xl max-w-sm w-full p-4 space-y-3 animate-in fade-in duration-150">
+          <div className="bg-white rounded-lg shadow-xl max-w-sm w-full p-4 space-y-3 animate-in fade-in duration-150 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-gray-100 pb-2">
               <h3 className="font-bold text-sm text-gray-900 flex items-center gap-1.5">
                 <span
@@ -674,6 +738,30 @@ export const WarehouseView: React.FC = () => {
               </div>
 
               <div>
+                <label className="font-semibold text-gray-700 block mb-1">Tipo de operación:</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {subtypeOptions.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setMovSubtipo(opt.id);
+                        setMovConcepto(opt.defaultConcepto);
+                        setMovError('');
+                      }}
+                      className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors ${
+                        movSubtipo === opt.id
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-white text-gray-700 border-gray-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
                 <label className="font-semibold text-gray-700 block mb-1">
                   Cantidad ({movementModal.item.unidad}):
                 </label>
@@ -684,11 +772,67 @@ export const WarehouseView: React.FC = () => {
                   required
                   autoFocus
                   value={movCantidad}
-                  onChange={(e) => setMovCantidad(e.target.value)}
+                  onChange={(e) => {
+                    setMovCantidad(e.target.value);
+                    setMovError('');
+                  }}
                   placeholder="0.00"
                   className="w-full h-8 px-2 border border-gray-300 rounded focus:ring-1 focus:ring-amber-500"
                 />
               </div>
+
+              {exceedsStock && (
+                <div className="p-2.5 bg-rose-50 border border-rose-300 rounded space-y-2 text-[11px] text-rose-900">
+                  <div className="flex items-start gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold block">La salida supera la existencia actual</span>
+                      <span>
+                        Disponible: {formatNumber(movementModal.item.existencia)} {movementModal.item.unidad}. No se permiten existencias negativas sin autorización y justificación.
+                      </span>
+                    </div>
+                  </div>
+
+                  {canAuthorizeExcess ? (
+                    <>
+                      <label className="flex items-start gap-1.5 cursor-pointer font-semibold text-rose-950 pt-1">
+                        <input
+                          type="checkbox"
+                          checked={movAllowExcess}
+                          onChange={(e) => {
+                            setMovAllowExcess(e.target.checked);
+                            setMovError('');
+                          }}
+                          className="mt-0.5 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+                        />
+                        <span>Autorizar regularización de faltante para completar salida (deja saldo en 0)</span>
+                      </label>
+                      {movAllowExcess && (
+                        <div>
+                          <label className="font-semibold block mb-1 text-rose-950">
+                            Justificación obligatoria:
+                          </label>
+                          <textarea
+                            rows={2}
+                            required
+                            value={movJustificacion}
+                            onChange={(e) => {
+                              setMovJustificacion(e.target.value);
+                              setMovError('');
+                            }}
+                            placeholder="Explique el motivo del faltante o ajuste..."
+                            className="w-full p-1.5 text-xs border border-rose-300 rounded bg-white text-gray-900 focus:ring-1 focus:ring-rose-500"
+                          />
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-[10px] font-semibold text-rose-800">
+                      Solo Administrador u Operador puede autorizar regularizaciones de faltante.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label className="font-semibold text-gray-700 block mb-1">Fecha:</label>
@@ -726,6 +870,12 @@ export const WarehouseView: React.FC = () => {
                 />
               </div>
 
+              {movError && (
+                <div className="p-2 bg-rose-100 border border-rose-300 rounded text-[11px] font-semibold text-rose-900">
+                  {movError}
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
                   type="button"
@@ -736,7 +886,8 @@ export const WarehouseView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className={`px-4 py-1.5 font-semibold text-white rounded transition-colors ${
+                  disabled={exceedsStock && (!canAuthorizeExcess || !movAllowExcess || !movJustificacion.trim())}
+                  className={`px-4 py-1.5 font-semibold text-white rounded transition-colors disabled:opacity-45 ${
                     movementModal.tipo === 'Entrada'
                       ? 'bg-emerald-600 hover:bg-emerald-700'
                       : 'bg-rose-600 hover:bg-rose-700'
@@ -748,7 +899,8 @@ export const WarehouseView: React.FC = () => {
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Modal Insertar Producto (Materia Prima) */}
       {isNewModalOpen && (
@@ -882,6 +1034,21 @@ export const WarehouseView: React.FC = () => {
                     {formatNumber(newImporteCalculado)}
                   </div>
                 </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 text-[11px] block mb-0.5">
+                  Existencia mínima de alerta ({parsedNewPresentacion.unidad || 'u'}, Opc.):
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="Ej. 10 (dejar vacío si no aplica)"
+                  value={newStockMinimo}
+                  onChange={(e) => setNewStockMinimo(e.target.value)}
+                  className="w-full h-7 px-2 border border-gray-300 rounded focus:ring-1 focus:ring-amber-500 font-mono"
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
@@ -1032,6 +1199,21 @@ export const WarehouseView: React.FC = () => {
                 </div>
               </div>
 
+              <div>
+                <label className="font-semibold text-gray-700 text-[11px] block mb-0.5">
+                  Existencia mínima de alerta ({editUnidadResuelta || 'u'}, Opc.):
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="Ej. 10 (dejar vacío si no aplica)"
+                  value={editStockMinimo}
+                  onChange={(e) => setEditStockMinimo(e.target.value)}
+                  className="w-full h-7 px-2 border border-gray-300 rounded focus:ring-1 focus:ring-amber-500 font-mono"
+                />
+              </div>
+
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
                   type="button"
@@ -1056,7 +1238,16 @@ export const WarehouseView: React.FC = () => {
       <ConfirmModal
         isOpen={!!deletingId}
         title="Eliminar Materia Prima"
-        message="¿Estás seguro de que deseas eliminar este producto de almacén junto con todo su historial de movimientos?"
+        message={(() => {
+          const baseMsg =
+            '¿Estás seguro de que deseas eliminar este producto de almacén junto con todo su historial de movimientos?';
+          if (!deletingId) return baseMsg;
+          const linkedRecipes = (data.recetas || []).filter((r) =>
+            (r.ingredientes || []).some((ing) => ing.tipo !== 'receta' && ing.materialId === deletingId)
+          );
+          if (linkedRecipes.length === 0) return baseMsg;
+          return `${baseMsg} Atención: este material está referenciado en ${linkedRecipes.length} receta(s): ${linkedRecipes.map((r) => r.nombre).join(', ')}. Si lo eliminas, sus costos pasarán a estado Incompleto hasta actualizar las recetas.`;
+        })()}
         onConfirm={() => {
           if (deletingId) {
             deleteAlmacenItem(deletingId);

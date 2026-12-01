@@ -6,6 +6,7 @@ import {
   calculateProductSummary,
   calculateDailyOperations,
   calculateReparto,
+  isActiveRecord,
 } from '../lib/calculations';
 import { QuickDatePreset } from '../utils/dateUtils';
 
@@ -21,10 +22,10 @@ export const DashboardView: React.FC = () => {
   const [clienteFiltro, setClienteFiltro] = useState<string>('Todos');
   const [productoFiltro, setProductoFiltro] = useState<string>('Todos');
 
-  // Filter sales and production by global date interval + client + product
+  // Filter active sales and production by global date interval + client + product
   const ventasFiltradas = useMemo(() => {
     return data.ventas
-      .filter((v) => v.fecha >= fechaDesde && v.fecha <= fechaHasta)
+      .filter((v) => isActiveRecord(v) && v.fecha >= fechaDesde && v.fecha <= fechaHasta)
       .filter((v) => (clienteFiltro === 'Todos' ? true : v.cliente === clienteFiltro))
       .map((v) => {
         if (productoFiltro === 'Todos') return v;
@@ -40,7 +41,7 @@ export const DashboardView: React.FC = () => {
 
   const produccionFiltrada = useMemo(() => {
     return data.produccion
-      .filter((p) => p.fecha >= fechaDesde && p.fecha <= fechaHasta)
+      .filter((p) => isActiveRecord(p) && p.fecha >= fechaDesde && p.fecha <= fechaHasta)
       .filter((p) => (productoFiltro === 'Todos' ? true : p.producto === productoFiltro));
   }, [data.produccion, fechaDesde, fechaHasta, productoFiltro]);
 

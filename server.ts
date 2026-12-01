@@ -1,129 +1,152 @@
-import express from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
-import { optionalAuth, requireAuth, AuthRequest } from './src/middleware/auth.ts';
-import { getOrCreateUser, getAllUsers } from './src/db/users.ts';
-import { getStoredAppData, saveStoredAppData } from './src/db/store.ts';
+import { requireAuth, requireRole, AuthRequest } from './src/middleware/auth.ts';
+import {
+  createRateLimiter,
+  validateAuditLogPayload,
+  validateReportRequestPayload,
+} from './src/lib/serverValidation.ts';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const app = express();
+export const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json({ limit: '20mb' }));
+export const reportRateLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000, // 10 minutos
+  maxRequests: 20,
+});
 
-// Healthcheck endpoint
+export const auditRateLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000, // 5 minutos
+  maxRequests: 120,
+});
+
+function enforceRateLimit(
+  limiter: ReturnType<typeof createRateLimiter>,
+  scopeLabel: string
+) {
+  return (req: AuthRequest, res: Response, next: NextFunction) => {
+    const key = req.userEmail || req.ip || 'unknown';
+    const result = limiter.consume(`${scopeLabel}:${key}`);
+    if (!result.allowed) {
+      res.setHeader('Retry-After', String(result.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Demasiadas solicitudes en ${scopeLabel}. Intenta nuevamente en ${result.retryAfterSeconds} segundos.`,
+      });
+    }
+    res.setHeader('X-RateLimit-Remaining', String(result.remaining));
+    next();
+  };
+}
+
+app.use(express.json({ limit: '2mb' }));
+
+// Healthcheck endpoint (official storage: Firebase Firestore)
 app.get('/api/health', async (_req, res) => {
   res.json({
     status: 'ok',
-    database: 'Cloud SQL PostgreSQL',
-    auth: 'Firebase Auth',
+    storage: 'firebase-firestore',
     timestamp: new Date().toISOString(),
   });
 });
 
-// Synchronize authenticated user with Cloud SQL
-app.post('/api/auth/sync-user', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const user = req.user;
-    if (!user || !user.uid || !user.email) {
-      return res.status(400).json({ error: 'Invalid user payload' });
-    }
-
-    const dbUser = await getOrCreateUser(
-      user.uid,
-      user.email,
-      user.name || (user as any).displayName || ''
-    );
-    res.json({ success: true, user: dbUser });
-  } catch (error: any) {
-    console.error('Failed to sync user:', error);
-    res.status(500).json({ error: error.message || 'Error synchronizing user' });
-  }
-});
-
-// Fetch stored app state from Cloud SQL
-app.get('/api/data', optionalAuth, async (_req: AuthRequest, res) => {
-  try {
-    const stored = await getStoredAppData();
-    if (!stored || !stored.data) {
-      return res.json({ data: null, message: 'No remote state yet' });
-    }
+// User session role verification & permission inspection
+app.get(
+  '/api/auth/me',
+  requireAuth,
+  requireRole(['Administrador', 'Operador', 'Lector']),
+  async (req: AuthRequest, res) => {
     res.json({
-      data: stored.data,
-      version: stored.version,
-      updatedAt: stored.updatedAt,
-    });
-  } catch (error: any) {
-    console.error('Failed to fetch data from Cloud SQL:', error);
-    res.status(500).json({ error: error.message || 'Database fetch failed' });
-  }
-});
-
-// Save app state to Cloud SQL
-app.post('/api/data', optionalAuth, async (req: AuthRequest, res) => {
-  try {
-    const { appData } = req.body;
-    if (!appData) {
-      return res.status(400).json({ error: 'Missing appData payload' });
-    }
-
-    const userEmail = req.user?.email || 'operador@tatao.cu';
-    await saveStoredAppData(appData, userEmail);
-
-    res.json({ success: true, savedAt: new Date().toISOString() });
-  } catch (error: any) {
-    console.error('Failed to save data to Cloud SQL:', error);
-    res.status(500).json({ error: error.message || 'Database save failed' });
-  }
-});
-
-// Generate structured AI reports & WhatsApp messages using Gemini
-app.post('/api/reports/generate', optionalAuth, async (req: AuthRequest, res) => {
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({
-        error: 'Falta configurar GEMINI_API_KEY en Settings > Secrets para generar reportes con IA.',
-      });
-    }
-
-    const { prompt, filtros, contextData } = req.body || {};
-    if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
-      return res.status(400).json({ error: 'Debe describir el reporte que desea generar.' });
-    }
-
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
+      email: req.userEmail,
+      rol: req.userRole,
+      permisos: {
+        puedeAdministrarUsuarios: req.userRole === 'Administrador',
+        puedeConfigurarParametros: req.userRole === 'Administrador',
+        puedeRegistrarOperaciones: req.userRole === 'Administrador' || req.userRole === 'Operador',
+        puedeModificarOperaciones: req.userRole === 'Administrador' || req.userRole === 'Operador',
+        puedeConsultarBalances: true,
       },
+      timestamp: new Date().toISOString(),
     });
+  }
+);
 
-    const systemInstruction = [
-      'Eres el analista contable y asistente de reportes de "Dulcería TATAO".',
-      'Responde siempre en español claro, profesional y amigable.',
-      'Reglas estrictas de formato y cálculo:',
-      '1. Usa ÚNICAMENTE los datos reales provistos en el JSON de contexto. Nunca inventes ventas, productos, fechas ni clientes.',
-      '2. Cuando el usuario indique un cliente, fecha específica o intervalo de fechas (en el texto o en filtros), filtra exactamente por esas fechas (formato almacenado YYYY-MM-DD, mostrado como dd/mm/aaaa) y suma con exactitud las cantidades e importes de cada línea.',
-      '3. Formatea todos los importes numéricos con separador de miles por coma y exactamente dos decimales (ej. 12,450.00). NUNCA uses símbolos de moneda como $, CUP, USD ni EUR.',
-      '4. Si el usuario pide un mensaje para WhatsApp (por ejemplo para cobrar o mostrar compras a un cliente), genera en "mensajeWhatsapp" un mensaje listo para copiar o enviar: usa *negritas* de WhatsApp, viñetas claras con cantidades, precio unitario (si aplica), importe por producto o vale, y un *TOTAL A PAGAR* destacado.',
-      '5. Excluye el producto "Masas" de reportes comerciales/ventas salvo que el usuario pida explícitamente datos de producción o de Masas.',
-      '6. En "columnas", "filas" y "filaTotal", construye una tabla limpia y consistente donde todas las filas tengan exactamente la misma cantidad de elementos que "columnas". Si no hay registros coincidentes, indícalo claramente en "resumenEjecutivo" y "mensajeWhatsapp" y devuelve filas vacías.',
-    ].join('\n');
+// Client-side financial and security audit event logging on server
+app.post(
+  '/api/audit/log',
+  requireAuth,
+  requireRole(['Administrador', 'Operador', 'Lector']),
+  enforceRateLimit(auditRateLimiter, 'auditoría'),
+  async (req: AuthRequest, res) => {
+    const validated = validateAuditLogPayload(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
 
-    const userContent = JSON.stringify({
-      solicitudUsuario: prompt.trim(),
-      filtrosOpcionales: filtros || null,
-      datosSistema: contextData || {},
-    });
+    const { accion, modulo, descripcion, detalles } = validated;
+    console.log(
+      `[AUDITORIA ACCION] ${new Date().toISOString()} | Usuario: ${req.userEmail} (${req.userRole}) | Módulo: ${modulo} | Acción: ${accion} | ${descripcion}${detalles ? ` | ${detalles}` : ''}`
+    );
+
+    res.json({ ok: true, receivedAt: new Date().toISOString() });
+  }
+);
+
+// Generate structured AI reports & WhatsApp messages using Gemini (requires authenticated authorized user)
+app.post(
+  '/api/reports/generate',
+  requireAuth,
+  requireRole(['Administrador', 'Operador', 'Lector']),
+  enforceRateLimit(reportRateLimiter, 'generación de reportes IA'),
+  async (req: AuthRequest, res) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        return res.status(500).json({
+          error: 'Falta configurar GEMINI_API_KEY en Settings > Secrets para generar reportes con IA.',
+        });
+      }
+
+      const validatedBody = validateReportRequestPayload(req.body);
+      if (!validatedBody.ok) {
+        return res.status(400).json({ error: validatedBody.error });
+      }
+
+      const { prompt, filtros, contextData } = validatedBody;
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const systemInstruction = [
+        'Eres el analista contable y asistente de reportes de "Dulcería TATAO".',
+        'Responde siempre en español claro, profesional y amigable.',
+        'Reglas estrictas de formato y cálculo:',
+        '1. Usa ÚNICAMENTE los datos reales provistos en el JSON de contexto. Nunca inventes ventas, productos, fechas ni clientes.',
+        '2. Cuando el usuario indique un cliente, fecha específica o intervalo de fechas (en el texto o en filtros), filtra exactamente por esas fechas (formato almacenado YYYY-MM-DD, mostrado como dd/mm/aaaa) y suma con exactitud las cantidades e importes de cada línea.',
+        '3. Formatea todos los importes numéricos con separador de miles por coma y exactamente dos decimales (ej. 12,450.00). NUNCA uses símbolos de moneda como $, CUP, USD ni EUR.',
+        '4. Si el usuario pide un mensaje para WhatsApp (por ejemplo para cobrar o mostrar compras a un cliente), genera en "mensajeWhatsapp" un mensaje listo para copiar o enviar: usa *negritas* de WhatsApp, viñetas claras con cantidades, precio unitario (si aplica), importe por producto o vale, y un *TOTAL A PAGAR* destacado.',
+        '5. Excluye el producto "Masas" de reportes comerciales/ventas salvo que el usuario pida explícitamente datos de producción o de Masas.',
+        '6. En "columnas", "filas" y "filaTotal", construye una tabla limpia y consistente donde todas las filas tengan exactamente la misma cantidad de elementos que "columnas". Si no hay registros coincidentes, indícalo claramente en "resumenEjecutivo" y "mensajeWhatsapp" y devuelve filas vacías.',
+      ].join('\n');
+
+      const userContent = JSON.stringify({
+        solicitudUsuario: prompt,
+        filtrosOpcionales: filtros,
+        datosSistema: contextData,
+      });
 
     const response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
@@ -214,12 +237,27 @@ app.post('/api/reports/generate', optionalAuth, async (req: AuthRequest, res) =>
         error: 'Se alcanzó el límite temporal de solicitudes a la IA. Intenta nuevamente en unos segundos.',
       });
     }
-    res.status(500).json({ error: msg || 'Error al generar el reporte con IA.' });
+    res.status(500).json({ error: 'Error al generar el reporte con IA.' });
   }
 });
 
+// Safe API error handler (never leaks stack traces or malformed JSON internals)
+app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+  if (!req.path.startsWith('/api')) {
+    return next(err);
+  }
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'La solicitud excede el tamaño máximo permitido (2 MB).' });
+  }
+  if (err instanceof SyntaxError && 'body' in err) {
+    return res.status(400).json({ error: 'Cuerpo JSON malformado en la solicitud.' });
+  }
+  console.error('Unhandled API error:', err);
+  return res.status(500).json({ error: 'Error interno del servidor.' });
+});
+
 // Vite dev server integration vs Production static serving
-async function setupServer() {
+export async function setupServer() {
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
@@ -243,7 +281,9 @@ async function setupServer() {
   });
 }
 
-setupServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (process.env.TATAO_SKIP_SERVER_LISTEN !== '1') {
+  setupServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

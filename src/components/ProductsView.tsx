@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
-import { formatNumber, formatDate, getRecetaAgotados } from '../lib/calculations';
+import { formatNumber, formatDate, getRecetaAgotados, calculatePortionCost } from '../lib/calculations';
+import { evaluateRecipeCost } from '../lib/financialAnalysis';
+import { generateUniqueId } from '../lib/dataIntegrity';
 import { toISODate } from '../utils/dateUtils';
 import { Producto, AlmacenItem, Receta, IngredienteReceta } from '../types';
 import { ConfirmModal } from './ConfirmModal';
@@ -10,6 +12,7 @@ import {
   Edit2,
   History,
   CheckCircle,
+  CheckCircle2,
   BookOpen,
   Cake,
   Trash2,
@@ -22,63 +25,6 @@ import {
 } from 'lucide-react';
 
 type SubMenuTab = 'dulces' | 'recetas';
-
-// Helper to calculate portion cost with intelligent unit conversion
-function calculatePortionCost(
-  materialPrice: number,
-  materialPackageSize: number,
-  materialUnit: string,
-  portionQuantity: number,
-  portionUnit: string
-): number {
-  if (materialPackageSize <= 0 || materialPrice <= 0 || portionQuantity <= 0) return 0;
-
-  const matUnit = materialUnit.trim().toLowerCase();
-  const porUnit = portionUnit.trim().toLowerCase();
-
-  // Same unit directly
-  if (matUnit === porUnit) {
-    return (portionQuantity / materialPackageSize) * materialPrice;
-  }
-
-  // Weight conversions: kg <-> g <-> lb
-  if (matUnit === 'kg' && porUnit === 'g') {
-    const portionInKg = portionQuantity / 1000;
-    return (portionInKg / materialPackageSize) * materialPrice;
-  }
-  if (matUnit === 'g' && porUnit === 'kg') {
-    const portionInG = portionQuantity * 1000;
-    return (portionInG / materialPackageSize) * materialPrice;
-  }
-  if (matUnit === 'kg' && (porUnit === 'lb' || porUnit === 'lbs' || porUnit === 'libras' || porUnit === 'libra')) {
-    const portionInKg = portionQuantity * 0.46; // Cuban pound standard
-    return (portionInKg / materialPackageSize) * materialPrice;
-  }
-  if ((matUnit === 'lb' || matUnit === 'lbs' || matUnit === 'libras' || matUnit === 'libra') && porUnit === 'g') {
-    const portionInLb = portionQuantity / 460;
-    return (portionInLb / materialPackageSize) * materialPrice;
-  }
-  if ((matUnit === 'lb' || matUnit === 'lbs' || matUnit === 'libras' || matUnit === 'libra') && porUnit === 'kg') {
-    const portionInLb = portionQuantity / 0.46;
-    return (portionInLb / materialPackageSize) * materialPrice;
-  }
-
-  // Volume conversions: L <-> ml
-  if (
-    (matUnit === 'l' || matUnit === 'litro' || matUnit === 'litros') &&
-    (porUnit === 'ml' || porUnit === 'mililitros')
-  ) {
-    const portionInL = portionQuantity / 1000;
-    return (portionInL / materialPackageSize) * materialPrice;
-  }
-  if (matUnit === 'ml' && (porUnit === 'l' || porUnit === 'litro' || porUnit === 'litros')) {
-    const portionInMl = portionQuantity * 1000;
-    return (portionInMl / materialPackageSize) * materialPrice;
-  }
-
-  // Default proportional calculation
-  return (portionQuantity / materialPackageSize) * materialPrice;
-}
 
 export const ProductsView: React.FC = () => {
   const {
@@ -203,6 +149,11 @@ export const ProductsView: React.FC = () => {
     const q = searchReceta.toLowerCase();
     return recetas.filter((r) => r.nombre.toLowerCase().includes(q));
   }, [recetas, searchReceta]);
+
+  const viewingRecetaEval = useMemo(() => {
+    if (!viewingReceta) return null;
+    return evaluateRecipeCost(viewingReceta, data.almacen || [], recetas);
+  }, [viewingReceta, data.almacen, recetas]);
 
   // ==========================================
   // DULCES HANDLERS
@@ -359,7 +310,7 @@ export const ProductsView: React.FC = () => {
         : selectedMatForRecipe.producto;
 
       const newIngrediente: IngredienteReceta = {
-        id: replacingIngredienteId || `ing-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+        id: replacingIngredienteId || generateUniqueId('ing'),
         materialId: selectedMatForRecipe.id,
         materialNombre: matDisplayName,
         cantidad: qty,
@@ -378,7 +329,7 @@ export const ProductsView: React.FC = () => {
       if (isNaN(qty) || qty <= 0) return;
 
       const newIngrediente: IngredienteReceta = {
-        id: replacingIngredienteId || `ing-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+        id: replacingIngredienteId || generateUniqueId('ing'),
         materialId: selectedRecForRecipe.id,
         materialNombre: selectedRecForRecipe.nombre,
         cantidad: qty,
@@ -1499,14 +1450,60 @@ export const ProductsView: React.FC = () => {
       {/* ========================================================= */}
       {/* MODAL: VER DETALLE DE RECETA                              */}
       {/* ========================================================= */}
-      {viewingReceta && (
+      {viewingReceta && (() => {
+        const evalCost = viewingRecetaEval;
+        const savedTotal = viewingReceta.costoTotal || 0;
+        const liveTotal = evalCost ? evalCost.costoTotalLote : savedTotal;
+        const hasCostDrift = evalCost ? Math.abs(liveTotal - savedTotal) > 0.01 : false;
+
+        const handleSyncRecetaWithLiveCosts = () => {
+          if (!evalCost) return;
+          const updatedIngredients: IngredienteReceta[] = viewingReceta.ingredientes.map((ing) => {
+            const matched = evalCost.ingredientes.find((ev) => ev.ingredienteId === ing.id);
+            return matched
+              ? { ...ing, costoPorcion: Number(matched.costoPorcionAlmacen.toFixed(4)) }
+              : ing;
+          });
+          const payload = {
+            nombre: viewingReceta.nombre,
+            ingredientes: updatedIngredients,
+            costoIngredientes: Number(evalCost.costoIngredientesReal.toFixed(4)),
+            unidadesRinde: evalCost.unidadesRinde,
+            porcentajeAdicionalCostos: evalCost.porcentajeAdicional,
+            porcentajeBeneficioEsperado: evalCost.porcentajeBeneficio,
+            costoTotal: Number(evalCost.costoTotalLote.toFixed(4)),
+            costoUnitario: Number(evalCost.costoUnitarioTotal.toFixed(4)),
+            precioSugeridoUnitario: Number(evalCost.precioSugeridoUnitario.toFixed(4)),
+            observaciones: viewingReceta.observaciones,
+            notas: viewingReceta.notas,
+          };
+          updateReceta(viewingReceta.id, payload);
+          setViewingReceta({ ...viewingReceta, ...payload });
+        };
+
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-4 space-y-3 text-xs">
+          <div className="bg-white rounded-lg shadow-xl max-w-xl w-full p-4 space-y-3 text-xs max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-              <h3 className="font-bold text-sm text-gray-900 flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-amber-600" />
-                <span>{viewingReceta.nombre}</span>
-              </h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-bold text-sm text-gray-900 flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-amber-600" />
+                  <span>{viewingReceta.nombre}</span>
+                </h3>
+                {evalCost && (
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                      evalCost.estadoCosteo === 'Real'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : evalCost.estadoCosteo === 'Estimado'
+                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : 'bg-rose-100 text-rose-800 border-rose-300'
+                    }`}
+                  >
+                    Costo {evalCost.estadoCosteo}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setViewingReceta(null)}
@@ -1515,6 +1512,13 @@ export const ProductsView: React.FC = () => {
                 ✕
               </button>
             </div>
+
+            {evalCost && evalCost.estadoCosteo !== 'Real' && evalCost.motivosEstado.length > 0 && (
+              <div className="p-2 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-900">
+                <span className="font-bold block">Observación de costeo ({evalCost.estadoCosteo}):</span>
+                <span>{evalCost.motivosEstado.join(' · ')}</span>
+              </div>
+            )}
 
             {(viewingReceta.notas || viewingReceta.observaciones) && (
               <p className="text-gray-700 italic bg-amber-50/50 p-2.5 rounded-lg border border-amber-200">
@@ -1543,13 +1547,15 @@ export const ProductsView: React.FC = () => {
                   <tr>
                     <th className="py-1.5 px-2.5">Material</th>
                     <th className="py-1.5 px-2.5 text-right">Porción</th>
-                    <th className="py-1.5 px-2.5 text-right">Importe</th>
+                    <th className="py-1.5 px-2.5 text-right">Guardado</th>
+                    <th className="py-1.5 px-2.5 text-right">Vivo Almacén</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {viewingReceta.ingredientes.map((ing, i) => {
                     const mat = ing.tipo !== 'receta' ? materiales.find((m) => m.id === ing.materialId) : undefined;
                     const subRec = ing.tipo === 'receta' ? recetas.find((r) => r.id === ing.materialId) : undefined;
+                    const ingEval = evalCost?.ingredientes.find((ev) => ev.ingredienteId === ing.id);
                     const isIngAgotado = ing.tipo === 'receta'
                       ? !subRec || (recetasAgotadosMap.get(subRec.id)?.length || 0) > 0
                       : !mat || (Number(mat.existencia) || 0) <= 0;
@@ -1557,21 +1563,31 @@ export const ProductsView: React.FC = () => {
                       mat?.marca && !ing.materialNombre.includes(mat.marca)
                         ? `${ing.materialNombre} — ${mat.marca}`
                         : ing.materialNombre;
+                    const liveCost = ingEval ? ingEval.costoPorcionAlmacen : ing.costoPorcion;
+                    const differs = Math.abs(liveCost - ing.costoPorcion) > 0.01;
                     return (
                     <tr key={i} className={isIngAgotado ? 'bg-rose-50/80' : 'hover:bg-slate-50'}>
                       <td className="py-2 px-2.5 font-medium text-gray-900">
                         <div>{ingLabel}</div>
                         {isIngAgotado && (
-                          <span className="text-[10px] font-bold text-rose-700">
+                          <span className="text-[10px] font-bold text-rose-700 block">
                             Agotado — requiere cambio
                           </span>
                         )}
+                        {ingEval?.observacion && !isIngAgotado && (
+                          <span className="text-[10px] text-amber-800 block">
+                            {ingEval.observacion}
+                          </span>
+                        )}
                       </td>
-                      <td className="py-2 px-2.5 text-right text-gray-700">
+                      <td className="py-2 px-2.5 text-right text-gray-700 whitespace-nowrap">
                         {ing.cantidad} {ing.unidadMedida}
                       </td>
-                      <td className="py-2 px-2.5 text-right font-bold text-gray-900 font-mono">
+                      <td className="py-2 px-2.5 text-right font-mono text-gray-500">
                         {formatNumber(ing.costoPorcion)}
+                      </td>
+                      <td className={`py-2 px-2.5 text-right font-bold font-mono ${differs ? 'text-amber-800' : 'text-gray-900'}`}>
+                        {formatNumber(liveCost)}
                       </td>
                     </tr>
                     );
@@ -1583,11 +1599,20 @@ export const ProductsView: React.FC = () => {
             {/* Resumen Financiero y de Rendimiento */}
             <div className="p-3 bg-amber-50/80 border border-amber-300 rounded-xl space-y-2 text-xs">
               <div className="flex justify-between items-center">
-                <span className="text-gray-700">Costo Materiales:</span>
+                <span className="text-gray-700">Costo Materiales Guardado:</span>
                 <span className="font-bold text-gray-900 font-mono">
                   {formatNumber(viewingReceta.costoIngredientes || viewingReceta.ingredientes.reduce((s, x) => s + x.costoPorcion, 0))}
                 </span>
               </div>
+
+              {evalCost && (
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-700">Costo Materiales Vivo (Almacén hoy):</span>
+                  <span className={`font-bold font-mono ${hasCostDrift ? 'text-amber-900' : 'text-emerald-800'}`}>
+                    {formatNumber(evalCost.costoIngredientesReal)}
+                  </span>
+                </div>
+              )}
 
               {Boolean(viewingReceta.porcentajeAdicionalCostos) && (
                 <div className="flex justify-between items-center text-amber-900">
@@ -1599,9 +1624,10 @@ export const ProductsView: React.FC = () => {
               )}
 
               <div className="flex justify-between items-center pt-1 border-t border-amber-200 font-bold">
-                <span className="text-amber-950">Costo Total del Lote:</span>
+                <span className="text-amber-950">Costo Total del Lote (Guardado vs Vivo):</span>
                 <span className="text-sm font-black text-amber-950 font-mono">
                   {formatNumber(viewingReceta.costoTotal)}
+                  {hasCostDrift && evalCost ? ` → ${formatNumber(evalCost.costoTotalLote)}` : ''}
                 </span>
               </div>
 
@@ -1614,9 +1640,10 @@ export const ProductsView: React.FC = () => {
                 </div>
 
                 <div className="bg-white/90 p-2 rounded-lg border border-amber-200">
-                  <span className="text-[10px] text-gray-500 block">Costo Unitario:</span>
+                  <span className="text-[10px] text-gray-500 block">Costo Unitario (Guardado / Vivo):</span>
                   <span className="font-bold text-amber-950 font-mono">
                     {formatNumber(viewingReceta.costoUnitario || (viewingReceta.costoTotal / (viewingReceta.unidadesRinde || 100)))}
+                    {hasCostDrift && evalCost ? ` / ${formatNumber(evalCost.costoUnitarioTotal)}` : ''}
                   </span>
                 </div>
                 
@@ -1649,7 +1676,17 @@ export const ProductsView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-gray-100">
+              {hasCostDrift && evalCost && (
+                <button
+                  type="button"
+                  onClick={handleSyncRecetaWithLiveCosts}
+                  className="px-3 py-1.5 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded inline-flex items-center gap-1 transition-colors"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Sincronizar receta con costos vivos</span>
+                </button>
+              )}
               {(recetasAgotadosMap.get(viewingReceta.id)?.length || 0) > 0 && (
                 <button
                   type="button"
@@ -1674,7 +1711,8 @@ export const ProductsView: React.FC = () => {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================= */}
       {/* MODAL: HISTORIAL DE PRECIOS DEL DULCE                     */}
