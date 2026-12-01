@@ -379,30 +379,36 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && docId == 'connection';
     }
 
-    // PII-free email role lookup (admin writes, user can read only own role key)
+    // PII-free email role lookup (admin writes, user can read only own role key; primary admin protected)
     match /email_roles/{emailKey} {
       allow get: if isVerifiedUser() && isValidId(emailKey) && (isAdmin() || emailKey == authEmailKey());
       allow list: if isPrimaryAdmin();
-      allow create: if isAdmin() && isValidId(emailKey) && isValidEmailRole(incoming());
+      allow create: if isAdmin() && isValidId(emailKey) && isValidEmailRole(incoming())
+        && (emailKey != 'acostacastilleroyanosky_gmail_com' || isPrimaryAdmin());
       allow update: if isAdmin() && isValidId(emailKey) && isValidEmailRole(incoming())
+        && (emailKey != 'acostacastilleroyanosky_gmail_com' || (isPrimaryAdmin() && incoming().rol == 'Administrador' && incoming().activo == true))
         && incoming().diff(existing()).affectedKeys().hasOnly(['rol', 'activo', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(emailKey);
+      allow delete: if isAdmin() && isValidId(emailKey)
+        && emailKey != 'acostacastilleroyanosky_gmail_com';
     }
 
-    // Admin-only authorized users directory (contains email PII)
+    // Admin-only authorized users directory (contains email PII; primary admin protected)
     match /usuarios_autorizados/{usuarioId} {
       allow get: if isAdmin() && isValidId(usuarioId);
       allow list: if isPrimaryAdmin();
-      allow create: if isAdmin() && isValidId(usuarioId) && isValidUsuarioAutorizado(incoming(), usuarioId);
+      allow create: if isAdmin() && isValidId(usuarioId) && isValidUsuarioAutorizado(incoming(), usuarioId)
+        && (incoming().email.lower() != 'acostacastilleroyanosky@gmail.com' || isPrimaryAdmin());
       allow update: if isAdmin() && isValidId(usuarioId) && isValidUsuarioAutorizado(incoming(), usuarioId)
         && incoming().id == existing().id
+        && (existing().email.lower() != 'acostacastilleroyanosky@gmail.com' || (isPrimaryAdmin() && incoming().email.lower() == 'acostacastilleroyanosky@gmail.com' && incoming().rol == 'Administrador' && incoming().activo == true))
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombre', 'rol', 'fechaAgregado', 'activo', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(usuarioId);
+      allow delete: if isAdmin() && isValidId(usuarioId)
+        && existing().email.lower() != 'acostacastilleroyanosky@gmail.com';
     }
 
     // Global Config: meta & caja
     match /config/meta {
-      allow get: if canGetWorkspaceDoc();
+      allow get: if isActiveMember();
       allow create: if isAdmin() && isValidConfigMeta(incoming());
       allow update: if isValidConfigMeta(incoming()) && (
         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'datosVersion', 'ultimaActualizacion', 'fuenteOficial', 'historialImportaciones', 'allowedEmails', 'updatedAt', 'updatedBy']))
@@ -412,7 +418,7 @@ service cloud.firestore {
     }
 
     match /config/caja {
-      allow get: if canGetWorkspaceDoc();
+      allow get: if isActiveMember();
       allow create: if isAdmin() && isValidConfigCaja(incoming());
       allow update: if isAdmin() && isValidConfigCaja(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['saldoInicial', 'fechaInicio', 'allowedEmails', 'updatedAt', 'updatedBy']);
@@ -439,7 +445,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'telefono', 'email', 'ci', 'direccion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'telefono', 'email', 'ci', 'direccion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(clienteId);
+      allow delete: if isAdmin() && isValidId(clienteId);
     }
 
     match /productos/{productoId} {
@@ -465,7 +471,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(loteId);
+      allow delete: if isAdmin() && isValidId(loteId);
     }
 
     match /ventas/{ventaId} {
@@ -478,7 +484,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(ventaId);
+      allow delete: if isAdmin() && isValidId(ventaId);
     }
 
     match /gastos/{gastoId} {
@@ -491,7 +497,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(gastoId);
+      allow delete: if isAdmin() && isValidId(gastoId);
     }
 
     match /almacen/{itemId} {
@@ -504,7 +510,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'producto', 'marca', 'presentacion', 'unidad', 'existencia', 'precio', 'contenidoTotal', 'fechaConteo', 'stockMinimo', 'movimientos', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'producto', 'marca', 'presentacion', 'unidad', 'existencia', 'precio', 'contenidoTotal', 'fechaConteo', 'stockMinimo', 'movimientos', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(itemId);
+      allow delete: if isAdmin() && isValidId(itemId);
     }
 
     match /facturas/{facturaId} {
@@ -517,7 +523,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(facturaId);
+      allow delete: if isAdmin() && isValidId(facturaId);
     }
 
     match /justificaciones/{justificacionId} {
@@ -530,7 +536,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'nota', 'fechaRegistro', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'nota', 'fechaRegistro', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(justificacionId);
+      allow delete: if isAdmin() && isValidId(justificacionId);
     }
 
     match /recetas/{recetaId} {
@@ -543,7 +549,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'ingredientes', 'costoIngredientes', 'unidadesRinde', 'porcentajeAdicionalCostos', 'porcentajeBeneficioEsperado', 'costoTotal', 'costoUnitario', 'precioSugeridoUnitario', 'fechaCreacion', 'observaciones', 'notas', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'ingredientes', 'costoIngredientes', 'unidadesRinde', 'porcentajeAdicionalCostos', 'porcentajeBeneficioEsperado', 'costoTotal', 'costoUnitario', 'precioSugeridoUnitario', 'fechaCreacion', 'observaciones', 'notas', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(recetaId);
+      allow delete: if isAdmin() && isValidId(recetaId);
     }
   }
 }

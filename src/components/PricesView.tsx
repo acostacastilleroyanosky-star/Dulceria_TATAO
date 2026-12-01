@@ -1,6 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatNumber, getGananciaUnidad, getPagoPorDulce } from '../lib/calculations';
+import {
+  evaluateRecipeCost,
+  matchRecipeForProduct,
+  RecipeCostEvaluation,
+} from '../lib/financialAnalysis';
 import { toISODate } from '../utils/dateUtils';
 import { Producto } from '../types';
 import { SlidersHorizontal, Edit2, DollarSign } from 'lucide-react';
@@ -30,6 +35,43 @@ export const PricesView: React.FC = () => {
   const [precioModalProd, setPrecioModalProd] = useState<Producto | null>(null);
   const [precioInput, setPrecioInput] = useState<string>('');
   const [precioFechaDesde, setPrecioFechaDesde] = useState<string>(toISODate(new Date()));
+
+  // Evaluación en vivo del costo unitario por receta vinculada
+  const productRecipeCosts = useMemo(() => {
+    const recetas = data.recetas || [];
+    const almacen = data.almacen || [];
+    const map = new Map<
+      string,
+      {
+        recetaNombre: string;
+        costoUnitario: number;
+        evalCost: RecipeCostEvaluation;
+      }
+    >();
+
+    data.productos.forEach((prod) => {
+      const matched = matchRecipeForProduct(prod.nombre, recetas);
+      if (!matched) return;
+      const evalCost = evaluateRecipeCost(matched, almacen, recetas);
+      const rinde = Number(matched.unidadesRinde) || 0;
+      const fallbackUnit =
+        matched.costoUnitario && matched.costoUnitario > 0
+          ? matched.costoUnitario
+          : rinde > 0 && matched.costoTotal > 0
+          ? matched.costoTotal / rinde
+          : 0;
+      const costoUnitario = evalCost.costoUnitarioTotal > 0 ? evalCost.costoUnitarioTotal : fallbackUnit;
+      if (costoUnitario > 0) {
+        map.set(prod.id, {
+          recetaNombre: matched.nombre,
+          costoUnitario,
+          evalCost,
+        });
+      }
+    });
+
+    return map;
+  }, [data.productos, data.recetas, data.almacen]);
 
   // Open Parámetros Modal
   const handleOpenParams = () => {
@@ -126,9 +168,9 @@ export const PricesView: React.FC = () => {
               <tr className="bg-slate-50 border-b border-gray-200 text-gray-600 font-semibold">
                 <th className="py-2 px-3 w-12 text-center">No.</th>
                 <th className="py-2 px-3">Producto</th>
-                <th className="py-2 px-3 text-right w-40">Costo Unitario</th>
+                <th className="py-2 px-3 text-right w-48">Costo Unitario</th>
                 <th className="py-2 px-3 text-right w-40">Precio de Venta</th>
-                <th className="py-2 px-3 text-center w-36">Acciones</th>
+                <th className="py-2 px-3 text-center w-40">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -139,21 +181,77 @@ export const PricesView: React.FC = () => {
                   toISODate(new Date()),
                   data.meta
                 );
+                const recipeCost = productRecipeCosts.get(prod.id);
+                const manualCost =
+                  prod.costoUnitario !== null &&
+                  prod.costoUnitario !== undefined &&
+                  prod.costoUnitario > 0
+                    ? prod.costoUnitario
+                    : null;
+                const isInactive = prod.activo === false;
 
                 return (
-                  <tr key={prod.id} className="hover:bg-slate-50 transition-colors">
+                  <tr
+                    key={prod.id}
+                    className={`hover:bg-slate-50 transition-colors ${
+                      isInactive ? 'opacity-70 bg-slate-50/40' : ''
+                    }`}
+                  >
                     <td className="py-2 px-3 text-center text-gray-400 font-mono text-[11px]">
                       {index + 1}
                     </td>
                     <td className="py-2 px-3 font-semibold text-gray-900">
-                      <div>{prod.nombre}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span>{prod.nombre}</span>
+                        {isInactive && (
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-slate-200 text-slate-600">
+                            Inactivo
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-gray-600 font-normal mt-0.5">
                         Pago trabajador: {formatNumber(currentPago)} | Ganancia:{' '}
                         {formatNumber(currentGanancia)}
                       </div>
                     </td>
                     <td className="py-2 px-3 text-right">
-                      <span className="text-gray-400 font-medium" title="Se calculará con el módulo de Recetas">—</span>
+                      {recipeCost ? (
+                        <div>
+                          <div
+                            className="font-bold text-slate-800 text-sm font-mono"
+                            title={
+                              recipeCost.evalCost.motivosEstado.length > 0
+                                ? recipeCost.evalCost.motivosEstado.join(' | ')
+                                : `Calculado desde receta: ${recipeCost.recetaNombre}`
+                            }
+                          >
+                            {formatNumber(recipeCost.costoUnitario)}
+                          </div>
+                          <div className="text-[10px] text-gray-500 mt-0.5">
+                            <span>Receta: {recipeCost.recetaNombre}</span>
+                            {recipeCost.evalCost.estadoCosteo === 'Estimado' && (
+                              <span className="text-amber-700 font-semibold"> • Estimado</span>
+                            )}
+                            {recipeCost.evalCost.estadoCosteo === 'Incompleto' && (
+                              <span className="text-rose-700 font-semibold"> • Incompleto</span>
+                            )}
+                          </div>
+                        </div>
+                      ) : manualCost !== null ? (
+                        <div>
+                          <div className="font-bold text-slate-800 text-sm font-mono">
+                            {formatNumber(manualCost)}
+                          </div>
+                          <div className="text-[10px] text-gray-500 mt-0.5">Costo manual</div>
+                        </div>
+                      ) : (
+                        <span
+                          className="text-gray-400 font-medium"
+                          title="Este producto aún no tiene una receta asignada"
+                        >
+                          —
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 px-3 text-right">
                       <span className="font-black text-emerald-800 text-sm">
@@ -162,6 +260,17 @@ export const PricesView: React.FC = () => {
                     </td>
                     <td className="py-2 px-3 text-center">
                       <div className="flex items-center justify-center gap-1">
+                        {!recipeCost && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCosto(prod)}
+                            className="px-2 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded flex items-center gap-0.5 transition-colors"
+                            title="Definir costo unitario manual (sin receta)"
+                          >
+                            <DollarSign className="w-3 h-3" />
+                            <span>Costo</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleOpenPrecio(prod)}

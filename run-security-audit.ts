@@ -272,11 +272,11 @@ async function testFirestoreRulesEmulator() {
         port: 8080,
       },
     });
-  } catch {
-    console.log(
-      `[PENDIENTE EMULADOR] El emulador de Firestore no está corriendo en localhost:8080 (sin Java JRE local). ${DIRTY_DOZEN_CASES.length} casos Dirty Dozen configurados en firestore.rules.test.ts y reglas validadas con ESLint.`
+  } catch (err) {
+    console.error(
+      `[NO EJECUTADO] El emulador de Firestore no está disponible en localhost:8080 (requiere Java JRE). ${DIRTY_DOZEN_CASES.length} casos Dirty Dozen no pudieron ejecutarse en el emulador real.`
     );
-    return;
+    throw new Error('Fallo de seguridad: Pruebas de reglas de Firestore no ejecutadas (emulador ausente).');
   }
 
   try {

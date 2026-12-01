@@ -125,6 +125,7 @@ interface AppContextType {
   marcarRepartoPagado: (repartoId: string, fechaPago: string) => void;
   deshacerRepartoPagado: (repartoId: string) => void;
   updateReglasReparto: (fondoPct: number, administradorPct: number, duenos: string[]) => void;
+  updateCajaConfig: (saldoInicial: number, fechaInicio: string) => void;
 
   // Almacén
   addAlmacenItem: (item: Omit<AlmacenItem, 'id' | 'codigo' | 'movimientos'>) => void;
@@ -397,7 +398,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updatePendingQueue = (next: PendingSyncOperation[]) => {
     pendingQueueRef.current = next;
     setPendingSyncOps(next);
-    savePendingQueue(next);
+    const res = savePendingQueue(next);
+    if (!res.ok) {
+      console.error('Critical sync queue persistence failure:', res.error);
+      showToast(
+        'error',
+        'Error crítico: No se pudo guardar la cola de operaciones pendientes de forma segura. Comprueba el almacenamiento local o permisos del navegador.',
+        10000
+      );
+    }
   };
 
   const mergeServerVersions = (docMetas: Record<string, ServerDocMeta>) => {
@@ -552,6 +561,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     let isMounted = true;
     let unsubscribe: (() => void) | null = null;
     let retryTimer: number | null = null;
+    let offlineVerificationPending = false;
     const userEmail = user.email.trim().toLowerCase();
     const isEmailVerified = user.emailVerified !== false;
     const isAdminUser = isPrimaryAdminEmail(userEmail);
@@ -677,11 +687,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
       } catch (err) {
         if (!isMounted) return;
-        console.error('Error initializing Firestore session:', err);
 
         if (isOfflineOrNetworkError(err)) {
+          console.warn('Firestore session temporarily offline during init:', err);
           setIsFirestoreReady(false);
           if (!accessConfirmed) {
+            offlineVerificationPending = true;
             setAccessDeniedReason('offline_verification');
             setAccessStatus('denied');
           } else {
@@ -707,6 +718,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             }
           }
         } else {
+          console.error('Error initializing Firestore session:', err);
           setFatalError(err instanceof Error ? err : new Error(String(err)));
         }
       } finally {
@@ -719,6 +731,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const handleOnline = () => {
       setIsOnline(true);
       if (!isMounted) return;
+      if (offlineVerificationPending) {
+        offlineVerificationPending = false;
+        setAccessCheckNonce((prev) => prev + 1);
+        return;
+      }
       if (isAdminUser) {
         seedFirestoreIfNeeded(gatherOfficialInitialDataset, userEmail)
           .then((res) => {
@@ -1885,6 +1902,44 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       'Reglas de reparto semanal actualizadas',
       diffStr || `Pendientes recalculados: ${updatedPending.length}`
     );
+  };
+
+  const updateCajaConfig = (saldoInicial: number, fechaInicio: string) => {
+    if (user && currentUserRole !== 'Administrador') {
+      showToast('error', 'Solo un Administrador puede modificar el saldo inicial de Caja.');
+      return;
+    }
+    const cleanSaldo = Number.isFinite(saldoInicial) && saldoInicial >= 0 ? saldoInicial : 0;
+    const cleanFecha = (fechaInicio || '').trim() || dataRef.current.caja.fechaInicio || '2026-09-21';
+    const prevCaja = dataRef.current.caja;
+    const newCaja = {
+      saldoInicial: cleanSaldo,
+      fechaInicio: cleanFecha,
+    };
+
+    setData((prev) => ({
+      ...prev,
+      caja: newCaja,
+    }));
+
+    enqueueSyncOp({
+      label: 'Actualizar saldo inicial de Caja',
+      targetPaths: ['config/caja'],
+      checkConflictPaths: ['config/caja'],
+      payload: { kind: 'config_caja_save', caja: newCaja },
+    });
+
+    const diffStr = buildDiffDetails([
+      ['Saldo Inicial', prevCaja.saldoInicial, cleanSaldo],
+      ['Fecha Inicio', prevCaja.fechaInicio, cleanFecha],
+    ]);
+    logAuditoria(
+      'Modificación',
+      'Caja y Repartos',
+      'Saldo inicial de Caja actualizado',
+      diffStr || `Saldo: ${cleanSaldo} | Inicio: ${cleanFecha}`
+    );
+    showToast('success', 'Saldo inicial de Caja actualizado correctamente.');
   };
 
   // ----------------------------------------------------
@@ -3297,18 +3352,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         };
       }
 
-      // 1. Generar y guardar respaldo automático previo a la restauración
+      // 1. Generar y guardar respaldo automático previo a la restauración con distinción local/externo
       const nowIso = new Date().toISOString();
+      const backupSourceType = options?.source || (options?.fileName ? 'Respaldo externo (Archivo JSON)' : 'Respaldo local / Historial');
       const previousEnvelope = buildOfficialExportEnvelope(
         previousData,
         STORAGE_KEY,
-        'Respaldo Automático Pre-Restauración Dulcería TATAO'
+        `Respaldo Automático Pre-Restauración (${backupSourceType}) Dulcería TATAO`
       );
       const snapshotJson = JSON.stringify(previousEnvelope, null, 2);
       const safetySnapshot: PuntoRestauracionSnapshot = {
         id: generateUniqueId('rest-prev'),
         fecha: nowIso,
-        motivo: `Respaldo automático previo a importar "${options?.fileName || 'archivo JSON'}"`,
+        motivo: `Respaldo automático previo a importar desde ${backupSourceType} ("${options?.fileName || 'datos'} ")`,
         version: previousData.meta?.datosVersion || 'Oficial',
         hashDatos: computeDatasetFingerprint(previousData),
         resumen: {
@@ -3322,13 +3378,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         snapshotJson,
       };
 
+      let priorBackupConfirmed = false;
       try {
         localStorage.setItem(SAFETY_BACKUP_STORAGE_KEY, JSON.stringify(safetySnapshot));
         const updatedHistory = appendBackupHistorySnapshot(safetySnapshot, 5);
         backupHistoryRef.current = updatedHistory;
         setBackupHistory(updatedHistory);
+        priorBackupConfirmed = true;
       } catch (e) {
-        console.error('Error guardando punto de restauración automático en localStorage', e);
+        console.error('Error guardando punto de restauración automático en almacenamiento local', e);
+        priorBackupConfirmed = false;
+      }
+
+      if (!priorBackupConfirmed) {
+        return {
+          ok: false,
+          message: 'Error crítico: No se pudo confirmar la creación del respaldo previo del estado anterior en el almacenamiento local. Se aborta la restauración destructiva para prevenir pérdida de datos.',
+        };
       }
 
       const versionTag =
@@ -3456,7 +3522,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
       return {
         ok: true,
-        message: 'Respaldo verificado, respaldado previamente y restaurado correctamente.',
+        message: `[1. Validación: OK] [2. Respaldo previo confirmado: ${safetySnapshot.id}] [3. Importación local: OK] [4. Sincronización Firestore: ${user?.email ? 'En curso / Sincronizado' : 'Modo local'}] [5. Confirmación final: Exitosa]`,
         report: auditReport,
       };
     } catch (e) {
@@ -3562,6 +3628,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     marcarRepartoPagado,
     deshacerRepartoPagado,
     updateReglasReparto,
+    updateCajaConfig,
 
     addAlmacenItem,
     updateAlmacenItem,

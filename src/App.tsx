@@ -1,32 +1,41 @@
-import React, { useState } from 'react';
+import React, { useState, Suspense, lazy } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
-import { DashboardView } from './components/DashboardView';
-import { ProductionView } from './components/ProductionView';
-import { SalesView } from './components/SalesView';
-import { BillingView } from './components/BillingView';
-import { ExpensesView } from './components/ExpensesView';
-import { CashView } from './components/CashView';
-import { WarehouseView } from './components/WarehouseView';
-import { PricesView } from './components/PricesView';
-import { CustomersView } from './components/CustomersView';
-import { ProductsView } from './components/ProductsView';
-import { AlertsView } from './components/AlertsView';
-import { FinancialStudyView } from './components/FinancialStudyView';
-import { UsersView } from './components/UsersView';
 import { AlertReminder } from './components/AlertReminder';
 import { SyncNotification } from './components/SyncNotification';
 import { CloudSyncModal } from './components/CloudSyncModal';
 import { Cloud, LogIn, LogOut, ShieldAlert, Loader2 } from 'lucide-react';
 
+const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
+const ProductionView = lazy(() => import('./components/ProductionView').then((m) => ({ default: m.ProductionView })));
+const SalesView = lazy(() => import('./components/SalesView').then((m) => ({ default: m.SalesView })));
+const BillingView = lazy(() => import('./components/BillingView').then((m) => ({ default: m.BillingView })));
+const ExpensesView = lazy(() => import('./components/ExpensesView').then((m) => ({ default: m.ExpensesView })));
+const CashView = lazy(() => import('./components/CashView').then((m) => ({ default: m.CashView })));
+const WarehouseView = lazy(() => import('./components/WarehouseView').then((m) => ({ default: m.WarehouseView })));
+const PricesView = lazy(() => import('./components/PricesView').then((m) => ({ default: m.PricesView })));
+const CustomersView = lazy(() => import('./components/CustomersView').then((m) => ({ default: m.CustomersView })));
+const ProductsView = lazy(() => import('./components/ProductsView').then((m) => ({ default: m.ProductsView })));
+const AlertsView = lazy(() => import('./components/AlertsView').then((m) => ({ default: m.AlertsView })));
+const FinancialStudyView = lazy(() => import('./components/FinancialStudyView').then((m) => ({ default: m.FinancialStudyView })));
+const UsersView = lazy(() => import('./components/UsersView').then((m) => ({ default: m.UsersView })));
+
+const ViewLoadingFallback: React.FC = () => (
+  <div className="flex flex-col items-center justify-center min-h-[350px] p-8 space-y-3">
+    <Loader2 className="w-8 h-8 text-amber-600 animate-spin" />
+    <p className="text-xs text-gray-500 font-semibold tracking-wide">Cargando módulo...</p>
+  </div>
+);
+
 const AuthGate: React.FC = () => {
   const { accessStatus, accessDeniedReason, retryAccessCheck } = useApp();
-  const { user, signInWithGoogle, signOut } = useAuth();
+  const { user, signInWithGoogle, signInWithRedirectGoogle, signOut } = useAuth();
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
+  const [isRedirecting, setIsRedirecting] = useState<boolean>(false);
 
   const handleSignIn = async () => {
     if (isSigningIn) return;
@@ -39,7 +48,7 @@ const AuthGate: React.FC = () => {
       const msg = String(err?.message || '');
       if (code === 'auth/popup-blocked') {
         setAuthError(
-          'El navegador bloqueó la ventana emergente de Google. Permite las ventanas emergentes (pop-ups) para este sitio en la barra de direcciones e inténtalo de nuevo.'
+          'El navegador bloqueó la ventana emergente de Google. Permite las ventanas emergentes (pop-ups) para este sitio en la barra de direcciones o usa el botón de redirección abajo.'
         );
       } else if (code === 'auth/popup-closed-by-user') {
         setAuthError('Se cerró la ventana de inicio de sesión antes de completar.');
@@ -49,15 +58,31 @@ const AuthGate: React.FC = () => {
         setAuthError(
           `Este dominio (${window.location.hostname}) aún no está autorizado en Firebase Auth. Agrégalo en Firebase Console > Authentication > Settings > Authorized domains.`
         );
+      } else if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+        setAuthError(
+          'Error de red al conectar con Google (auth/network-request-failed). Si estás dentro de WhatsApp, abre la app directamente en Chrome o Safari. También puedes usar el inicio por redirección.'
+        );
       } else if (msg.includes('INTERNAL ASSERTION FAILED')) {
         setAuthError(
-          'La ventana de acceso de Google no pudo completarse porque el navegador bloqueó o interrumpió el pop-up. Habilita las ventanas emergentes para este sitio y vuelve a intentar.'
+          'La ventana de acceso de Google no pudo completarse porque el navegador bloqueó o interrumpió el pop-up. Usa el botón de redirección para iniciar sesión.'
         );
       } else {
         setAuthError(msg || 'No se pudo iniciar sesión con Google.');
       }
     } finally {
       setIsSigningIn(false);
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    if (isRedirecting) return;
+    setIsRedirecting(true);
+    setAuthError(null);
+    try {
+      await signInWithRedirectGoogle();
+    } catch (err: any) {
+      setAuthError(err?.message || 'Error al iniciar sesión por redirección.');
+      setIsRedirecting(false);
     }
   };
 
@@ -78,7 +103,7 @@ const AuthGate: React.FC = () => {
   if (accessStatus === 'unauthenticated') {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-gray-200 rounded-2xl shadow-lg max-w-md w-full p-6 space-y-5 text-center">
+        <div className="bg-white border border-gray-200 rounded-2xl shadow-lg max-w-md w-full p-6 space-y-4 text-center">
           <div className="w-12 h-12 rounded-2xl bg-amber-600 text-white flex items-center justify-center mx-auto shadow-sm">
             <Cloud className="w-6 h-6" />
           </div>
@@ -91,24 +116,41 @@ const AuthGate: React.FC = () => {
           </div>
 
           {authError && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 text-left">
-              {authError}
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 text-left space-y-1">
+              <p className="font-bold">Aviso de inicio de sesión:</p>
+              <p>{authError}</p>
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleSignIn}
-            disabled={isSigningIn}
-            className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
-          >
-            {isSigningIn ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <LogIn className="w-4 h-4" />
-            )}
-            <span>{isSigningIn ? 'Conectando...' : 'Acceder con Google'}</span>
-          </button>
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              onClick={handleSignIn}
+              disabled={isSigningIn || isRedirecting}
+              className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+            >
+              {isSigningIn ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <LogIn className="w-4 h-4" />
+              )}
+              <span>{isSigningIn ? 'Conectando...' : 'Acceder con Google (Ventana emergente)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRedirectSignIn}
+              disabled={isSigningIn || isRedirecting}
+              className="w-full py-2 px-4 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 font-bold text-xs rounded-xl inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+            >
+              {isRedirecting ? (
+                <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+              ) : (
+                <LogIn className="w-4 h-4 text-amber-600" />
+              )}
+              <span>{isRedirecting ? 'Redirigiendo...' : 'Acceder mediante Redirección (Ideal para Móviles / WhatsApp)'}</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -246,7 +288,9 @@ const MainLayout: React.FC = () => {
         <Header onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)} />
 
         <main className="flex-1 p-2 sm:p-3.5 max-w-7xl w-full mx-auto">
-          {renderModuleView()}
+          <Suspense fallback={<ViewLoadingFallback />}>
+            {renderModuleView()}
+          </Suspense>
         </main>
 
         {/* Floating and Periodic Alert Reminder */}

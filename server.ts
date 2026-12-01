@@ -4,6 +4,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { requireAuth, requireRole, AuthRequest } from './src/middleware/auth.ts';
+import { adminDb } from './src/lib/firebase-admin.ts';
+import { FieldValue } from 'firebase-admin/firestore';
 import {
   createRateLimiter,
   validateAuditLogPayload,
@@ -78,7 +80,7 @@ app.get(
   }
 );
 
-// Client-side financial and security audit event logging on server
+// Client-side financial and security audit event logging on server (persisted to Firestore)
 app.post(
   '/api/audit/log',
   requireAuth,
@@ -91,11 +93,45 @@ app.post(
     }
 
     const { accion, modulo, descripcion, detalles } = validated;
+    const auditId = `aud_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+    try {
+      await adminDb.collection('auditoria').doc(auditId).set({
+        id: auditId,
+        usuarioEmail: req.userEmail,
+        usuarioRol: req.userRole,
+        accion,
+        modulo,
+        descripcion,
+        detalles: detalles || null,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    } catch (err) {
+      console.error('Error persisting audit log to Firestore:', err);
+    }
+
     console.log(
       `[AUDITORIA ACCION] ${new Date().toISOString()} | Usuario: ${req.userEmail} (${req.userRole}) | Módulo: ${modulo} | Acción: ${accion} | ${descripcion}${detalles ? ` | ${detalles}` : ''}`
     );
 
-    res.json({ ok: true, receivedAt: new Date().toISOString() });
+    res.json({ ok: true, auditId, receivedAt: new Date().toISOString() });
+  }
+);
+
+// Admin-only endpoint to query audit history from Firestore
+app.get(
+  '/api/audit/list',
+  requireAuth,
+  requireRole(['Administrador']),
+  async (_req: AuthRequest, res) => {
+    try {
+      const snapshot = await adminDb.collection('auditoria').orderBy('updatedAt', 'desc').limit(200).get();
+      const logs = snapshot.docs.map((doc) => doc.data());
+      res.json({ ok: true, logs });
+    } catch (err) {
+      console.error('Error fetching audit list from Firestore:', err);
+      res.status(500).json({ error: 'No se pudo obtener el historial de auditoría.' });
+    }
   }
 );
 

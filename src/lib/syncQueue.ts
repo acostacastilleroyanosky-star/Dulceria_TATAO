@@ -1,5 +1,6 @@
 import {
   AppData,
+  CajaConfig,
   Cliente,
   FacturaItem,
   GastoItem,
@@ -98,6 +99,10 @@ export type SyncOperationPayload =
       meta: MetaConfig;
     }
   | {
+      kind: 'config_caja_save';
+      caja: CajaConfig;
+    }
+  | {
       kind: 'justificacion_replace';
       newJust: JustificacionDiferencia;
       replacedIds: string[];
@@ -158,11 +163,14 @@ export function loadPendingQueue(): PendingSyncOperation[] {
   }
 }
 
-export function savePendingQueue(queue: PendingSyncOperation[]): void {
+export function savePendingQueue(queue: PendingSyncOperation[]): { ok: boolean; error?: string } {
   try {
     localStorage.setItem(PENDING_QUEUE_STORAGE_KEY, JSON.stringify(queue));
-  } catch (e) {
+    return { ok: true };
+  } catch (e: any) {
+    const errorMsg = e?.message || 'Error de almacenamiento local al guardar la cola de operaciones pendientes.';
     console.error('Error persisting sync queue:', e);
+    return { ok: false, error: errorMsg };
   }
 }
 
@@ -305,6 +313,9 @@ export function applyPendingOpsOverlay(base: AppData, queue: PendingSyncOperatio
       case 'config_meta_save':
         next.meta = p.meta;
         break;
+      case 'config_caja_save':
+        next.caja = p.caja;
+        break;
       case 'justificacion_replace':
         next.justificaciones = [
           p.newJust,
@@ -361,6 +372,9 @@ function summarizeRecord(col: string, rec: Record<string, any> | undefined | nul
     case 'justificaciones':
       return `${rec.fecha || '—'} • ${String(rec.nota || '').slice(0, 60)}`;
     case 'config':
+      if (rec.saldoInicial !== undefined) {
+        return `Saldo inicial: ${rec.saldoInicial} • Fecha inicio: ${rec.fechaInicio || '—'}`;
+      }
       return `Siguiente vale: ${rec.siguienteVale ?? '—'} • Fondo: ${Math.round((rec.reparto?.fondoPct ?? 0.3) * 100)}%`;
     default:
       return JSON.stringify(rec).slice(0, 90);
@@ -403,6 +417,9 @@ export function describeSyncConflictVersions(op: PendingSyncOperation): {
     case 'reparto_reglas':
     case 'config_meta_save':
       localRecord = p.meta;
+      break;
+    case 'config_caja_save':
+      localRecord = p.caja;
       break;
     case 'cliente_save_refs':
       localRecord = p.cliente;

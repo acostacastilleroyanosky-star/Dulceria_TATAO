@@ -641,6 +641,272 @@ export function calculateDailyCashHistory(
   };
 }
 
+export interface WeeklyCashDayExpense {
+  fecha: string;
+  materiales: number;
+  limpieza: number;
+  electricidad: number;
+  otros: number;
+  total: number;
+  conceptos: string[];
+}
+
+export interface WeeklyCashRow {
+  fecha: string; // Sábado de cierre (YYYY-MM-DD)
+  semanaDesde: string; // Inicio efectivo (YYYY-MM-DD)
+  semanaHasta: string; // Sábado de cierre (YYYY-MM-DD)
+  saldoInicial: number;
+  gananciaSemana: number;
+  fondoPct: number;
+  aporteFondo: number;
+  gastos: number; // Materiales + Limpieza + Electricidad + Otros (Efectivo y Transferencia)
+  desgloseGastos: {
+    materiales: number;
+    limpieza: number;
+    electricidad: number;
+    otros: number;
+  };
+  gastosPorDia: WeeklyCashDayExpense[];
+  saldoFinal: number;
+  repartoEstado: 'Pagado' | 'Pendiente' | 'Sin reparto';
+}
+
+function formatDateISO(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function addDaysISO(dateStr: string, days: number): string {
+  const d = new Date(dateStr + 'T12:00:00');
+  d.setDate(d.getDate() + days);
+  return formatDateISO(d);
+}
+
+/**
+ * Calculates total inventory value in Almacén using the same presentation-factor logic as WarehouseView.
+ */
+export function calculateWarehouseTotalValue(almacen: AlmacenItem[] = []): number {
+  return (almacen || []).reduce((sum, item) => {
+    const existencia = Number(item.existencia) || 0;
+    const precio = Number(item.precio) || 0;
+    let factor = 1;
+    if (item.contenidoTotal && item.contenidoTotal > 0) {
+      factor = item.contenidoTotal;
+    } else if (item.presentacion) {
+      const matches = [
+        ...item.presentacion
+          .trim()
+          .matchAll(/(\d+(?:[.,]\d+)?)\s*([a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]+)?/g),
+      ];
+      const withUnit = [...matches].reverse().find((m) => m[2] && m[2].trim().length > 0);
+      if (withUnit) {
+        const parsed = parseFloat(withUnit[1].replace(',', '.'));
+        if (!isNaN(parsed) && parsed > 0) {
+          factor = parsed;
+        }
+      }
+    }
+    return sum + (existencia / factor) * precio;
+  }, 0);
+}
+
+/**
+ * Calculates weekly cash fund audit closing each Saturday:
+ * - Week runs Sunday -> Saturday.
+ * - Each Saturday adds fondoPct (e.g. 30%) of that closed week's profit (always, whether paid or pending).
+ * - Subtracts active expenses of categories Materiales, Limpieza, Electricidad, and Otros regardless of payment method.
+ */
+export function calculateWeeklyFundCashHistory(
+  cajaConfig: CajaConfig,
+  ventas: VentaVale[],
+  gastos: GastoItem[],
+  repartos: RepartoSemanal[],
+  meta: MetaConfig,
+  endDateStr: string
+): {
+  rows: WeeklyCashRow[];
+  totales: {
+    gananciaSemana: number;
+    aporteFondo: number;
+    gastos: number;
+    materiales: number;
+    limpieza: number;
+    electricidad: number;
+    otros: number;
+  };
+  saldoActual: number;
+} {
+  const startDateStr = cajaConfig?.fechaInicio || '2026-09-21';
+  const initialSaldo = Number(cajaConfig?.saldoInicial) || 0;
+  const fondoPct = meta?.reparto?.fondoPct ?? 0.3;
+
+  if (!endDateStr || startDateStr > endDateStr) {
+    return {
+      rows: [],
+      totales: {
+        gananciaSemana: 0,
+        aporteFondo: 0,
+        gastos: 0,
+        materiales: 0,
+        limpieza: 0,
+        electricidad: 0,
+        otros: 0,
+      },
+      saldoActual: initialSaldo,
+    };
+  }
+
+  const activeVentas = (ventas || []).filter(isActiveRecord);
+  const activeGastos = (gastos || []).filter(isActiveRecord);
+  const activeRepartos = (repartos || []).filter(isActiveRecord);
+
+  const dStart = new Date(startDateStr + 'T12:00:00');
+  let weekStartStr = addDaysISO(startDateStr, -dStart.getDay()); // Sunday of the week containing fechaInicio
+  let currentSaldo = initialSaldo;
+
+  const rows: WeeklyCashRow[] = [];
+  let totGanancia = 0;
+  let totAporte = 0;
+  let totGastos = 0;
+  let totMat = 0;
+  let totLimp = 0;
+  let totElec = 0;
+  let totOtros = 0;
+
+  while (true) {
+    const weekEndStr = addDaysISO(weekStartStr, 6); // Saturday (close of Sunday -> Saturday week)
+    if (weekEndStr > endDateStr) break;
+
+    const effectiveStart = startDateStr > weekStartStr ? startDateStr : weekStartStr;
+
+    const matchedReparto = activeRepartos.find(
+      (r) => r.desde === weekStartStr && r.hasta === weekEndStr
+    );
+    const hasSalesBeforeEffectiveStart =
+      effectiveStart > weekStartStr &&
+      activeVentas.some((v) => v.fecha >= weekStartStr && v.fecha < effectiveStart);
+
+    let gananciaSemana = 0;
+    if (matchedReparto && matchedReparto.estado === 'Pagado' && !hasSalesBeforeEffectiveStart) {
+      gananciaSemana = matchedReparto.ganancia;
+    } else {
+      activeVentas
+        .filter((v) => v.fecha >= effectiveStart && v.fecha <= weekEndStr)
+        .forEach((v) => {
+          v.lineas.forEach((l) => {
+            gananciaSemana += l.cantidad * getGananciaUnidad(l.producto, v.fecha, meta);
+          });
+        });
+    }
+
+    const aporteFondo = gananciaSemana * fondoPct;
+
+    let mat = 0;
+    let limp = 0;
+    let elec = 0;
+    let otros = 0;
+    const dayMap = new Map<string, WeeklyCashDayExpense>();
+
+    activeGastos
+      .filter((g) => g.fecha >= effectiveStart && g.fecha <= weekEndStr)
+      .forEach((g) => {
+        if (
+          g.categoria !== 'Materiales' &&
+          g.categoria !== 'Limpieza' &&
+          g.categoria !== 'Electricidad' &&
+          g.categoria !== 'Otros'
+        ) {
+          return;
+        }
+
+        const entry = dayMap.get(g.fecha) || {
+          fecha: g.fecha,
+          materiales: 0,
+          limpieza: 0,
+          electricidad: 0,
+          otros: 0,
+          total: 0,
+          conceptos: [],
+        };
+
+        if (g.categoria === 'Materiales') {
+          mat += g.importe;
+          entry.materiales += g.importe;
+        } else if (g.categoria === 'Limpieza') {
+          limp += g.importe;
+          entry.limpieza += g.importe;
+        } else if (g.categoria === 'Electricidad') {
+          elec += g.importe;
+          entry.electricidad += g.importe;
+        } else if (g.categoria === 'Otros') {
+          otros += g.importe;
+          entry.otros += g.importe;
+        }
+
+        entry.total += g.importe;
+        if (g.concepto && g.concepto.trim()) {
+          entry.conceptos.push(g.concepto.trim());
+        }
+        dayMap.set(g.fecha, entry);
+      });
+
+    const gastosPorDia = Array.from(dayMap.values())
+      .filter((d) => d.total > 0)
+      .sort((a, b) => a.fecha.localeCompare(b.fecha));
+
+    const gastosSemana = mat + limp + elec + otros;
+    const saldoInicial = currentSaldo;
+    const saldoFinal = saldoInicial + aporteFondo - gastosSemana;
+    currentSaldo = saldoFinal;
+
+    totGanancia += gananciaSemana;
+    totAporte += aporteFondo;
+    totGastos += gastosSemana;
+    totMat += mat;
+    totLimp += limp;
+    totElec += elec;
+    totOtros += otros;
+
+    rows.push({
+      fecha: weekEndStr,
+      semanaDesde: effectiveStart,
+      semanaHasta: weekEndStr,
+      saldoInicial,
+      gananciaSemana,
+      fondoPct,
+      aporteFondo,
+      gastos: gastosSemana,
+      desgloseGastos: {
+        materiales: mat,
+        limpieza: limp,
+        electricidad: elec,
+        otros,
+      },
+      gastosPorDia,
+      saldoFinal,
+      repartoEstado: matchedReparto ? matchedReparto.estado : 'Sin reparto',
+    });
+
+    weekStartStr = addDaysISO(weekStartStr, 7);
+  }
+
+  return {
+    rows,
+    totales: {
+      gananciaSemana: totGanancia,
+      aporteFondo: totAporte,
+      gastos: totGastos,
+      materiales: totMat,
+      limpieza: totLimp,
+      electricidad: totElec,
+      otros: totOtros,
+    },
+    saldoActual: currentSaldo,
+  };
+}
+
 export interface RecetaAgotadoItem {
   ingredienteId: string;
   materialId: string;

@@ -13,7 +13,8 @@
     "test:rules": "npx tsx run-security-audit.ts",
     "test:finance": "npx tsx run-financial-audit.ts",
     "test:sync": "npx tsx run-sync-backup-audit.ts",
-    "test:phase4": "npx tsx run-phase4-audit.ts"
+    "test:phase4": "npx tsx run-phase4-audit.ts",
+    "test:panel-baseline": "npx tsx run-panel-baseline-audit.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

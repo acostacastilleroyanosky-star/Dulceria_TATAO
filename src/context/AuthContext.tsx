@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useRef, ReactNod
 import {
   User,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut as firebaseSignOut,
   onAuthStateChanged,
 } from 'firebase/auth';
@@ -12,6 +14,7 @@ interface AuthContextType {
   token: string | null;
   loading: boolean;
   signInWithGoogle: () => Promise<void>;
+  signInWithRedirectGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -24,14 +27,30 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const pendingSignInRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
+    getRedirectResult(auth)
+      .then(async (result) => {
+        if (result?.user) {
+          setUser(result.user);
+          const idToken = await result.user.getIdToken();
+          setToken(idToken);
+        }
+      })
+      .catch((err) => {
+        console.warn('Redirect result warning:', err);
+      });
+
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
         try {
           const idToken = await currentUser.getIdToken();
           setToken(idToken);
-        } catch (error) {
-          console.error('Error getting auth token:', error);
+        } catch (error: any) {
+          if (error?.code === 'auth/network-request-failed') {
+            console.warn('Network temporarily unavailable while refreshing auth token.');
+          } else {
+            console.error('Error getting auth token:', error);
+          }
         }
       } else {
         setToken(null);
@@ -47,13 +66,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       return pendingSignInRef.current;
     }
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const offlineErr = new Error('Sin conexión a Internet.') as Error & { code: string };
+      offlineErr.code = 'auth/network-request-failed';
+      throw offlineErr;
+    }
+
     const promise = (async () => {
       try {
         const result = await signInWithPopup(auth, googleAuthProvider);
         const idToken = await result.user.getIdToken();
         setToken(idToken);
-      } catch (error) {
-        console.error('Error signing in with Google:', error);
+      } catch (error: any) {
+        if (error?.code === 'auth/network-request-failed') {
+          console.warn('Google sign-in network request failed:', error?.message || error);
+        } else {
+          console.error('Error signing in with Google:', error);
+        }
         throw error;
       } finally {
         pendingSignInRef.current = null;
@@ -62,6 +91,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     pendingSignInRef.current = promise;
     return promise;
+  };
+
+  const signInWithRedirectGoogle = async () => {
+    await signInWithRedirect(auth, googleAuthProvider);
   };
 
   const signOut = async () => {
@@ -81,6 +114,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         token,
         loading,
         signInWithGoogle,
+        signInWithRedirectGoogle,
         signOut,
       }}
     >

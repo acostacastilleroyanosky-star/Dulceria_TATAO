@@ -892,6 +892,14 @@ export async function fsSaveConfigMeta(meta: MetaConfig, allowedEmails: string[]
   }
 }
 
+export async function fsSaveConfigCaja(caja: CajaConfig, allowedEmails: string[], updatedBy?: string) {
+  try {
+    await setDoc(doc(db, 'config', 'caja'), toCajaDoc(caja, allowedEmails, updatedBy));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'config/caja');
+  }
+}
+
 export async function fsUpdateSiguienteVale(siguienteVale: number, updatedBy?: string) {
   try {
     await updateDoc(doc(db, 'config', 'meta'), stripUndefined({
@@ -1548,6 +1556,9 @@ export async function executePendingSyncOperation(
       break;
     case 'config_meta_save':
       await fsSaveConfigMeta(payload.meta, allowed, op.actorEmail);
+      break;
+    case 'config_caja_save':
+      await fsSaveConfigCaja(payload.caja, allowed, op.actorEmail);
       break;
     case 'justificacion_replace':
       for (const rid of payload.replacedIds) {

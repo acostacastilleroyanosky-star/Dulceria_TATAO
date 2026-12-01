@@ -445,7 +445,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'telefono', 'email', 'ci', 'direccion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'telefono', 'email', 'ci', 'direccion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(clienteId);
+      allow delete: if isAdmin() && isValidId(clienteId);
     }
 
     match /productos/{productoId} {
@@ -471,7 +471,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(loteId);
+      allow delete: if isAdmin() && isValidId(loteId);
     }
 
     match /ventas/{ventaId} {
@@ -484,7 +484,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(ventaId);
+      allow delete: if isAdmin() && isValidId(ventaId);
     }
 
     match /gastos/{gastoId} {
@@ -497,7 +497,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(gastoId);
+      allow delete: if isAdmin() && isValidId(gastoId);
     }
 
     match /almacen/{itemId} {
@@ -510,7 +510,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'producto', 'marca', 'presentacion', 'unidad', 'existencia', 'precio', 'contenidoTotal', 'fechaConteo', 'stockMinimo', 'movimientos', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'producto', 'marca', 'presentacion', 'unidad', 'existencia', 'precio', 'contenidoTotal', 'fechaConteo', 'stockMinimo', 'movimientos', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(itemId);
+      allow delete: if isAdmin() && isValidId(itemId);
     }
 
     match /facturas/{facturaId} {
@@ -523,7 +523,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(facturaId);
+      allow delete: if isAdmin() && isValidId(facturaId);
     }
 
     match /justificaciones/{justificacionId} {
@@ -536,7 +536,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'nota', 'fechaRegistro', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'nota', 'fechaRegistro', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(justificacionId);
+      allow delete: if isAdmin() && isValidId(justificacionId);
     }
 
     match /recetas/{recetaId} {
@@ -549,7 +549,7 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'ingredientes', 'costoIngredientes', 'unidadesRinde', 'porcentajeAdicionalCostos', 'porcentajeBeneficioEsperado', 'costoTotal', 'costoUnitario', 'precioSugeridoUnitario', 'fechaCreacion', 'observaciones', 'notas', 'allowedEmails', 'updatedAt']))
           || (incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'ingredientes', 'costoIngredientes', 'unidadesRinde', 'porcentajeAdicionalCostos', 'porcentajeBeneficioEsperado', 'costoTotal', 'costoUnitario', 'precioSugeridoUnitario', 'fechaCreacion', 'observaciones', 'notas', 'updatedAt']))
         );
-      allow delete: if isOperator() && isValidId(recetaId);
+      allow delete: if isAdmin() && isValidId(recetaId);
     }
   }
 }

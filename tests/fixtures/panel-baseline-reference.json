@@ -1,0 +1,677 @@
+{
+  "metadata": {
+    "periodoAlmacenadoDatos": {
+      "desde": "2026-09-21",
+      "hasta": "2026-11-03"
+    },
+    "periodoReferenciaAuditoria": {
+      "desde": "2026-09-21",
+      "hasta": "2026-11-03"
+    },
+    "filtrosAplicados": {
+      "cliente": "Todos",
+      "producto": "Todos"
+    },
+    "fechaGeneracion": "2026-12-01T12:00:00.000Z"
+  },
+  "resumenPorProducto": {
+    "items": [
+      {
+        "producto": "Conos",
+        "producido": 4495,
+        "vendido": 4465,
+        "ingresos": 911900,
+        "salarios": 67425,
+        "materiales": 625645,
+        "ganancia": 218830,
+        "margen": 0.23997148810176555,
+        "diferencia": 30
+      },
+      {
+        "producto": "Masarreal",
+        "producido": 5754,
+        "vendido": 5752,
+        "ingresos": 845420,
+        "salarios": 86310,
+        "materiales": 615310,
+        "ganancia": 143800,
+        "margen": 0.17009297154077263,
+        "diferencia": 2
+      },
+      {
+        "producto": "Masas",
+        "producido": 326,
+        "vendido": 0,
+        "ingresos": 0,
+        "salarios": 48900,
+        "materiales": 0,
+        "ganancia": 0,
+        "margen": 0,
+        "diferencia": 326
+      },
+      {
+        "producto": "Palmeritas",
+        "producido": 30,
+        "vendido": 30,
+        "ingresos": 2400,
+        "salarios": 300,
+        "materiales": 1200,
+        "ganancia": 900,
+        "margen": 0.375,
+        "diferencia": 0
+      },
+      {
+        "producto": "Pasteles",
+        "producido": 3344,
+        "vendido": 3342,
+        "ingresos": 492330,
+        "salarios": 33440,
+        "materiales": 318526,
+        "ganancia": 140364,
+        "margen": 0.2851014563402596,
+        "diferencia": 2
+      },
+      {
+        "producto": "Señoritas",
+        "producido": 4170,
+        "vendido": 4141,
+        "ingresos": 980540,
+        "salarios": 62550,
+        "materiales": 599133,
+        "ganancia": 318857,
+        "margen": 0.32518510208660534,
+        "diferencia": 29
+      }
+    ],
+    "total": {
+      "producto": "TOTAL",
+      "producido": 18119,
+      "vendido": 17730,
+      "ingresos": 3232590,
+      "salarios": 298925,
+      "materiales": 2159814,
+      "ganancia": 822751,
+      "margen": 0.2545175849705654,
+      "diferencia": 389
+    }
+  },
+  "repartoGanancia": {
+    "ganancia": 822751,
+    "fondo": 246825.3,
+    "queda": 575925.7,
+    "administrador": 115185.14,
+    "paraDuenos": 460740.55999999994,
+    "cadaDueno": 230370.27999999997
+  },
+  "ingresosPorClienteDia": {
+    "clientesColumns": [
+      "Carlos",
+      "Deisy",
+      "Erick",
+      "Maité",
+      "Osdael",
+      "Otros",
+      "Yoan"
+    ],
+    "dayRows": [
+      {
+        "name": "Lunes",
+        "matrix": {
+          "Carlos": 119140,
+          "Deisy": 0,
+          "Erick": 243730,
+          "Maité": 0,
+          "Osdael": 86040,
+          "Otros": 31890,
+          "Yoan": 191910
+        },
+        "total": 672710
+      },
+      {
+        "name": "Martes",
+        "matrix": {
+          "Carlos": 104470,
+          "Deisy": 0,
+          "Erick": 285500,
+          "Maité": 0,
+          "Osdael": 126070,
+          "Otros": 30320,
+          "Yoan": 212890
+        },
+        "total": 759250
+      },
+      {
+        "name": "Miércoles",
+        "matrix": {
+          "Carlos": 105080,
+          "Deisy": 0,
+          "Erick": 201590,
+          "Maité": 0,
+          "Osdael": 84800,
+          "Otros": 8940,
+          "Yoan": 129630
+        },
+        "total": 530040
+      },
+      {
+        "name": "Jueves",
+        "matrix": {
+          "Carlos": 73790,
+          "Deisy": 0,
+          "Erick": 133440,
+          "Maité": 0,
+          "Osdael": 74780,
+          "Otros": 23220,
+          "Yoan": 154520
+        },
+        "total": 459750
+      },
+      {
+        "name": "Viernes",
+        "matrix": {
+          "Carlos": 116400,
+          "Deisy": 0,
+          "Erick": 164380,
+          "Maité": 0,
+          "Osdael": 74130,
+          "Otros": 41680,
+          "Yoan": 105960
+        },
+        "total": 502550
+      },
+      {
+        "name": "Fin de semana (Sáb/Dom)",
+        "matrix": {
+          "Carlos": 30600,
+          "Deisy": 0,
+          "Erick": 119400,
+          "Maité": 0,
+          "Osdael": 29000,
+          "Otros": 43100,
+          "Yoan": 86190
+        },
+        "total": 308290
+      }
+    ],
+    "colTotals": {
+      "Carlos": 549480,
+      "Deisy": 0,
+      "Erick": 1148040,
+      "Maité": 0,
+      "Osdael": 474820,
+      "Otros": 179150,
+      "Yoan": 881100
+    },
+    "grandTotal": 3232590
+  },
+  "detalleDiarioOperaciones": [
+    {
+      "fecha": "2026-09-21",
+      "diaNombre": "Lunes",
+      "unidProducidas": 718,
+      "unidVendidas": 718,
+      "ingresos": 117500,
+      "salarios": 11570,
+      "materiales": 77494,
+      "ganancia": 28436,
+      "margen": 0.24200851063829787,
+      "gananciaAcumulada": 28436
+    },
+    {
+      "fecha": "2026-09-22",
+      "diaNombre": "Martes",
+      "unidProducidas": 734,
+      "unidVendidas": 734,
+      "ingresos": 126940,
+      "salarios": 12360,
+      "materiales": 83432,
+      "ganancia": 31148,
+      "margen": 0.24537576807940759,
+      "gananciaAcumulada": 59584
+    },
+    {
+      "fecha": "2026-09-23",
+      "diaNombre": "Miércoles",
+      "unidProducidas": 528,
+      "unidVendidas": 528,
+      "ingresos": 98700,
+      "salarios": 9375,
+      "materiales": 64689,
+      "ganancia": 24636,
+      "margen": 0.2496048632218845,
+      "gananciaAcumulada": 84220
+    },
+    {
+      "fecha": "2026-09-24",
+      "diaNombre": "Jueves",
+      "unidProducidas": 530,
+      "unidVendidas": 530,
+      "ingresos": 97120,
+      "salarios": 9100,
+      "materiales": 62120,
+      "ganancia": 25900,
+      "margen": 0.26668039538714994,
+      "gananciaAcumulada": 110120
+    },
+    {
+      "fecha": "2026-09-25",
+      "diaNombre": "Viernes",
+      "unidProducidas": 786,
+      "unidVendidas": 786,
+      "ingresos": 136200,
+      "salarios": 12890,
+      "materiales": 86418,
+      "ganancia": 36892,
+      "margen": 0.27086637298091043,
+      "gananciaAcumulada": 147012
+    },
+    {
+      "fecha": "2026-09-26",
+      "diaNombre": "Sábado",
+      "unidProducidas": 120,
+      "unidVendidas": 120,
+      "ingresos": 16800,
+      "salarios": 1800,
+      "materiales": 12000,
+      "ganancia": 3000,
+      "margen": 0.17857142857142858,
+      "gananciaAcumulada": 150012
+    },
+    {
+      "fecha": "2026-09-28",
+      "diaNombre": "Lunes",
+      "unidProducidas": 227,
+      "unidVendidas": 227,
+      "ingresos": 47560,
+      "salarios": 4305,
+      "materiales": 29651,
+      "ganancia": 13604,
+      "margen": 0.2860386879730866,
+      "gananciaAcumulada": 163616
+    },
+    {
+      "fecha": "2026-09-29",
+      "diaNombre": "Martes",
+      "unidProducidas": 910,
+      "unidVendidas": 902,
+      "ingresos": 152380,
+      "salarios": 14600,
+      "materiales": 98072,
+      "ganancia": 39708,
+      "margen": 0.26058537865861664,
+      "gananciaAcumulada": 203324
+    },
+    {
+      "fecha": "2026-09-30",
+      "diaNombre": "Miércoles",
+      "unidProducidas": 585,
+      "unidVendidas": 585,
+      "ingresos": 108000,
+      "salarios": 9975,
+      "materiales": 67545,
+      "ganancia": 30480,
+      "margen": 0.2822222222222222,
+      "gananciaAcumulada": 233804
+    },
+    {
+      "fecha": "2026-10-01",
+      "diaNombre": "Jueves",
+      "unidProducidas": 508,
+      "unidVendidas": 508,
+      "ingresos": 91640,
+      "salarios": 8920,
+      "materiales": 57844,
+      "ganancia": 24876,
+      "margen": 0.27145351374945437,
+      "gananciaAcumulada": 258680
+    },
+    {
+      "fecha": "2026-10-02",
+      "diaNombre": "Viernes",
+      "unidProducidas": 274,
+      "unidVendidas": 274,
+      "ingresos": 49760,
+      "salarios": 5910,
+      "materiales": 31042,
+      "ganancia": 12808,
+      "margen": 0.257395498392283,
+      "gananciaAcumulada": 271488
+    },
+    {
+      "fecha": "2026-10-03",
+      "diaNombre": "Sábado",
+      "unidProducidas": 623,
+      "unidVendidas": 623,
+      "ingresos": 97840,
+      "salarios": 8195,
+      "materiales": 63689,
+      "ganancia": 25956,
+      "margen": 0.26529026982829107,
+      "gananciaAcumulada": 297444
+    },
+    {
+      "fecha": "2026-10-05",
+      "diaNombre": "Lunes",
+      "unidProducidas": 490,
+      "unidVendidas": 490,
+      "ingresos": 96300,
+      "salarios": 9150,
+      "materiales": 63030,
+      "ganancia": 24120,
+      "margen": 0.2504672897196262,
+      "gananciaAcumulada": 321564
+    },
+    {
+      "fecha": "2026-10-06",
+      "diaNombre": "Martes",
+      "unidProducidas": 356,
+      "unidVendidas": 356,
+      "ingresos": 70800,
+      "salarios": 6690,
+      "materiales": 44098,
+      "ganancia": 20012,
+      "margen": 0.2826553672316384,
+      "gananciaAcumulada": 341576
+    },
+    {
+      "fecha": "2026-10-07",
+      "diaNombre": "Miércoles",
+      "unidProducidas": 543,
+      "unidVendidas": 543,
+      "ingresos": 95790,
+      "salarios": 8545,
+      "materiales": 64689,
+      "ganancia": 22556,
+      "margen": 0.2354734314646623,
+      "gananciaAcumulada": 364132
+    },
+    {
+      "fecha": "2026-10-08",
+      "diaNombre": "Jueves",
+      "unidProducidas": 486,
+      "unidVendidas": 486,
+      "ingresos": 94260,
+      "salarios": 8590,
+      "materiales": 60138,
+      "ganancia": 25532,
+      "margen": 0.270867812433694,
+      "gananciaAcumulada": 389664
+    },
+    {
+      "fecha": "2026-10-09",
+      "diaNombre": "Viernes",
+      "unidProducidas": 550,
+      "unidVendidas": 550,
+      "ingresos": 108900,
+      "salarios": 8750,
+      "materiales": 71090,
+      "ganancia": 29060,
+      "margen": 0.2668503213957759,
+      "gananciaAcumulada": 418724
+    },
+    {
+      "fecha": "2026-10-10",
+      "diaNombre": "Sábado",
+      "unidProducidas": 120,
+      "unidVendidas": 120,
+      "ingresos": 18000,
+      "salarios": 1800,
+      "materiales": 13200,
+      "ganancia": 3000,
+      "margen": 0.16666666666666666,
+      "gananciaAcumulada": 421724
+    },
+    {
+      "fecha": "2026-10-11",
+      "diaNombre": "Domingo",
+      "unidProducidas": 0,
+      "unidVendidas": 0,
+      "ingresos": 0,
+      "salarios": 1800,
+      "materiales": -1800,
+      "ganancia": 0,
+      "margen": 0,
+      "gananciaAcumulada": 421724
+    },
+    {
+      "fecha": "2026-10-12",
+      "diaNombre": "Lunes",
+      "unidProducidas": 512,
+      "unidVendidas": 512,
+      "ingresos": 106800,
+      "salarios": 8580,
+      "materiales": 69436,
+      "ganancia": 28784,
+      "margen": 0.2695131086142322,
+      "gananciaAcumulada": 450508
+    },
+    {
+      "fecha": "2026-10-13",
+      "diaNombre": "Martes",
+      "unidProducidas": 544,
+      "unidVendidas": 544,
+      "ingresos": 114600,
+      "salarios": 9060,
+      "materiales": 74192,
+      "ganancia": 31348,
+      "margen": 0.273542757417103,
+      "gananciaAcumulada": 481856
+    },
+    {
+      "fecha": "2026-10-14",
+      "diaNombre": "Miércoles",
+      "unidProducidas": 124,
+      "unidVendidas": 124,
+      "ingresos": 26040,
+      "salarios": 1860,
+      "materiales": 17732,
+      "ganancia": 6448,
+      "margen": 0.24761904761904763,
+      "gananciaAcumulada": 488304
+    },
+    {
+      "fecha": "2026-10-15",
+      "diaNombre": "Jueves",
+      "unidProducidas": 367,
+      "unidVendidas": 312,
+      "ingresos": 56670,
+      "salarios": 7305,
+      "materiales": 36606,
+      "ganancia": 12759,
+      "margen": 0.225145579671784,
+      "gananciaAcumulada": 501063
+    },
+    {
+      "fecha": "2026-10-16",
+      "diaNombre": "Viernes",
+      "unidProducidas": 70,
+      "unidVendidas": 70,
+      "ingresos": 10500,
+      "salarios": 1050,
+      "materiales": 7700,
+      "ganancia": 1750,
+      "margen": 0.16666666666666666,
+      "gananciaAcumulada": 502813
+    },
+    {
+      "fecha": "2026-10-17",
+      "diaNombre": "Sábado",
+      "unidProducidas": 120,
+      "unidVendidas": 120,
+      "ingresos": 18000,
+      "salarios": 1800,
+      "materiales": 13200,
+      "ganancia": 3000,
+      "margen": 0.16666666666666666,
+      "gananciaAcumulada": 505813
+    },
+    {
+      "fecha": "2026-10-19",
+      "diaNombre": "Lunes",
+      "unidProducidas": 366,
+      "unidVendidas": 366,
+      "ingresos": 67260,
+      "salarios": 6190,
+      "materiales": 45678,
+      "ganancia": 15392,
+      "margen": 0.22884329467737138,
+      "gananciaAcumulada": 521205
+    },
+    {
+      "fecha": "2026-10-20",
+      "diaNombre": "Martes",
+      "unidProducidas": 560,
+      "unidVendidas": 560,
+      "ingresos": 101340,
+      "salarios": 8275,
+      "materiales": 66535,
+      "ganancia": 26530,
+      "margen": 0.261791987369252,
+      "gananciaAcumulada": 547735
+    },
+    {
+      "fecha": "2026-10-21",
+      "diaNombre": "Miércoles",
+      "unidProducidas": 628,
+      "unidVendidas": 628,
+      "ingresos": 111120,
+      "salarios": 10420,
+      "materiales": 73424,
+      "ganancia": 27276,
+      "margen": 0.24546436285097192,
+      "gananciaAcumulada": 575011
+    },
+    {
+      "fecha": "2026-10-22",
+      "diaNombre": "Jueves",
+      "unidProducidas": 0,
+      "unidVendidas": 0,
+      "ingresos": 0,
+      "salarios": 1800,
+      "materiales": -1800,
+      "ganancia": 0,
+      "margen": 0,
+      "gananciaAcumulada": 575011
+    },
+    {
+      "fecha": "2026-10-23",
+      "diaNombre": "Viernes",
+      "unidProducidas": 673,
+      "unidVendidas": 673,
+      "ingresos": 119250,
+      "salarios": 10595,
+      "materiales": 80579,
+      "ganancia": 28076,
+      "margen": 0.23543815513626834,
+      "gananciaAcumulada": 603087
+    },
+    {
+      "fecha": "2026-10-24",
+      "diaNombre": "Sábado",
+      "unidProducidas": 678,
+      "unidVendidas": 678,
+      "ingresos": 120300,
+      "salarios": 10070,
+      "materiales": 79854,
+      "ganancia": 30376,
+      "margen": 0.25250207813798836,
+      "gananciaAcumulada": 633463
+    },
+    {
+      "fecha": "2026-10-26",
+      "diaNombre": "Lunes",
+      "unidProducidas": 598,
+      "unidVendidas": 598,
+      "ingresos": 107190,
+      "salarios": 9270,
+      "materiales": 71829,
+      "ganancia": 26091,
+      "margen": 0.24340890008396307,
+      "gananciaAcumulada": 659554
+    },
+    {
+      "fecha": "2026-10-27",
+      "diaNombre": "Martes",
+      "unidProducidas": 479,
+      "unidVendidas": 479,
+      "ingresos": 85950,
+      "salarios": 8185,
+      "materiales": 55897,
+      "ganancia": 21868,
+      "margen": 0.25442699243746364,
+      "gananciaAcumulada": 681422
+    },
+    {
+      "fecha": "2026-10-28",
+      "diaNombre": "Miércoles",
+      "unidProducidas": 478,
+      "unidVendidas": 478,
+      "ingresos": 90390,
+      "salarios": 8170,
+      "materiales": 57909,
+      "ganancia": 24311,
+      "margen": 0.2689567430025445,
+      "gananciaAcumulada": 705733
+    },
+    {
+      "fecha": "2026-10-29",
+      "diaNombre": "Jueves",
+      "unidProducidas": 626,
+      "unidVendidas": 626,
+      "ingresos": 120060,
+      "salarios": 10990,
+      "materiales": 78898,
+      "ganancia": 30172,
+      "margen": 0.25130767949358657,
+      "gananciaAcumulada": 735905
+    },
+    {
+      "fecha": "2026-10-30",
+      "diaNombre": "Viernes",
+      "unidProducidas": 442,
+      "unidVendidas": 442,
+      "ingresos": 77940,
+      "salarios": 7430,
+      "materiales": 49994,
+      "ganancia": 20516,
+      "margen": 0.2632281241981011,
+      "gananciaAcumulada": 756421
+    },
+    {
+      "fecha": "2026-10-31",
+      "diaNombre": "Sábado",
+      "unidProducidas": 215,
+      "unidVendidas": 215,
+      "ingresos": 37350,
+      "salarios": 3925,
+      "materiales": 25075,
+      "ganancia": 8350,
+      "margen": 0.22356091030789826,
+      "gananciaAcumulada": 764771
+    },
+    {
+      "fecha": "2026-11-02",
+      "diaNombre": "Lunes",
+      "unidProducidas": 665,
+      "unidVendidas": 665,
+      "ingresos": 130100,
+      "salarios": 10425,
+      "materiales": 88275,
+      "ganancia": 31400,
+      "margen": 0.24135280553420446,
+      "gananciaAcumulada": 796171
+    },
+    {
+      "fecha": "2026-11-03",
+      "diaNombre": "Martes",
+      "unidProducidas": 560,
+      "unidVendidas": 560,
+      "ingresos": 107240,
+      "salarios": 9200,
+      "materiales": 71460,
+      "ganancia": 26580,
+      "margen": 0.24785527788138753,
+      "gananciaAcumulada": 822751
+    }
+  ]
+}
