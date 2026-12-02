@@ -13,6 +13,8 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   loading: boolean;
+  redirectError: { code?: string; message: string } | null;
+  clearRedirectError: () => void;
   signInWithGoogle: () => Promise<void>;
   signInWithRedirectGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -24,24 +26,31 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [redirectError, setRedirectError] = useState<{ code?: string; message: string } | null>(null);
   const pendingSignInRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     getRedirectResult(auth)
       .then(async (result) => {
         if (result?.user) {
+          setRedirectError(null);
           setUser(result.user);
           const idToken = await result.user.getIdToken();
           setToken(idToken);
         }
       })
-      .catch((err) => {
+      .catch((err: any) => {
         console.warn('Redirect result warning:', err);
+        setRedirectError({
+          code: err?.code,
+          message: String(err?.message || 'Error al completar el acceso por redirección.'),
+        });
       });
 
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
+        setRedirectError(null);
         try {
           const idToken = await currentUser.getIdToken();
           setToken(idToken);
@@ -65,6 +74,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (pendingSignInRef.current) {
       return pendingSignInRef.current;
     }
+
+    setRedirectError(null);
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       const offlineErr = new Error('Sin conexión a Internet.') as Error & { code: string };
@@ -94,11 +105,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const signInWithRedirectGoogle = async () => {
+    setRedirectError(null);
     await signInWithRedirect(auth, googleAuthProvider);
   };
 
   const signOut = async () => {
     try {
+      setRedirectError(null);
       await firebaseSignOut(auth);
       setUser(null);
       setToken(null);
@@ -113,6 +126,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         user,
         token,
         loading,
+        redirectError,
+        clearRedirectError: () => setRedirectError(null),
         signInWithGoogle,
         signInWithRedirectGoogle,
         signOut,

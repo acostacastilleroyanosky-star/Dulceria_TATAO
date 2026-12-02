@@ -7,7 +7,18 @@ import { Header } from './components/Header';
 import { AlertReminder } from './components/AlertReminder';
 import { SyncNotification } from './components/SyncNotification';
 import { CloudSyncModal } from './components/CloudSyncModal';
-import { Cloud, LogIn, LogOut, ShieldAlert, Loader2 } from 'lucide-react';
+import firebaseConfig from '../firebase-applet-config.json';
+import {
+  Cloud,
+  Copy,
+  Check,
+  LogIn,
+  LogOut,
+  ShieldAlert,
+  Loader2,
+  Wifi,
+  AlertTriangle,
+} from 'lucide-react';
 
 const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
 const ProductionView = lazy(() => import('./components/ProductionView').then((m) => ({ default: m.ProductionView })));
@@ -30,44 +41,137 @@ const ViewLoadingFallback: React.FC = () => (
   </div>
 );
 
+interface AuthProbeResult {
+  label: string;
+  host: string;
+  reachable: boolean;
+}
+
+async function probeHostReachability(label: string, url: string, host: string): Promise<AuthProbeResult> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 4000);
+  try {
+    await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: controller.signal });
+    return { label, host, reachable: true };
+  } catch {
+    return { label, host, reachable: false };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 const AuthGate: React.FC = () => {
   const { accessStatus, accessDeniedReason, retryAccessCheck } = useApp();
-  const { user, signInWithGoogle, signInWithRedirectGoogle, signOut } = useAuth();
+  const {
+    user,
+    redirectError,
+    clearRedirectError,
+    signInWithGoogle,
+    signInWithRedirectGoogle,
+    signOut,
+  } = useAuth();
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isNetworkFailure, setIsNetworkFailure] = useState<boolean>(false);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [isRedirecting, setIsRedirecting] = useState<boolean>(false);
+  const [isProbingNetwork, setIsProbingNetwork] = useState<boolean>(false);
+  const [networkProbes, setNetworkProbes] = useState<AuthProbeResult[] | null>(null);
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
+
+  const isInAppBrowser =
+    typeof navigator !== 'undefined' &&
+    /(WhatsApp|FBAN|FBAV|Instagram|Line\/|Telegram|wv\))/i.test(navigator.userAgent);
+
+  const runNetworkDiagnostic = async () => {
+    if (isProbingNetwork) return;
+    setIsProbingNetwork(true);
+    try {
+      const authDomain = firebaseConfig.authDomain || 'famous-dryad-c8p5g.firebaseapp.com';
+      const results = await Promise.all([
+        probeHostReachability('Portal Firebase Auth', `https://${authDomain}/__/auth/iframe`, authDomain),
+        probeHostReachability(
+          'API Identidad Google',
+          'https://identitytoolkit.googleapis.com/',
+          'identitytoolkit.googleapis.com'
+        ),
+        probeHostReachability('Inicio de sesión Google', 'https://accounts.google.com/', 'accounts.google.com'),
+      ]);
+      setNetworkProbes(results);
+    } finally {
+      setIsProbingNetwork(false);
+    }
+  };
+
+  const handleCopyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  };
+
+  const formatAuthErrorMessage = (code: string, msg: string): { text: string; isNet: boolean } => {
+    if (code === 'auth/popup-blocked') {
+      return {
+        text: 'El navegador bloqueó la ventana emergente de Google. Permite las ventanas emergentes para este sitio en la barra de direcciones o usa el botón de redirección.',
+        isNet: false,
+      };
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      return {
+        text: 'Se cerró la ventana de inicio de sesión antes de completar el acceso.',
+        isNet: false,
+      };
+    }
+    if (code === 'auth/cancelled-popup-request') {
+      return {
+        text: 'Ya había un intento de inicio de sesión abierto. Inténtalo nuevamente.',
+        isNet: false,
+      };
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return {
+        text: `Este dominio (${window.location.hostname}) aún no está autorizado en Firebase Console > Authentication > Settings > Authorized domains.`,
+        isNet: false,
+      };
+    }
+    if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+      return {
+        text: `No se pudo conectar con los servidores de Google/Firebase (${code || 'auth/network-request-failed'}). Tu navegador cargó la app, pero tu red móvil, DNS privado o falta de VPN está bloqueando la conexión con Google/Firebase.`,
+        isNet: true,
+      };
+    }
+    if (msg.includes('INTERNAL ASSERTION FAILED')) {
+      return {
+        text: 'La ventana emergente de Google fue interrumpida por el navegador. Intenta nuevamente o usa el acceso por redirección.',
+        isNet: false,
+      };
+    }
+    return {
+      text: `${msg || 'No se pudo iniciar sesión con Google.'}${code ? ` (${code})` : ''}`,
+      isNet: false,
+    };
+  };
 
   const handleSignIn = async () => {
     if (isSigningIn) return;
+    clearRedirectError();
     setAuthError(null);
+    setIsNetworkFailure(false);
+    setNetworkProbes(null);
     setIsSigningIn(true);
     try {
       await signInWithGoogle();
     } catch (err: any) {
       const code = err?.code || '';
       const msg = String(err?.message || '');
-      if (code === 'auth/popup-blocked') {
-        setAuthError(
-          'El navegador bloqueó la ventana emergente de Google. Permite las ventanas emergentes (pop-ups) para este sitio en la barra de direcciones o usa el botón de redirección abajo.'
-        );
-      } else if (code === 'auth/popup-closed-by-user') {
-        setAuthError('Se cerró la ventana de inicio de sesión antes de completar.');
-      } else if (code === 'auth/cancelled-popup-request') {
-        setAuthError('Ya había un inicio de sesión en curso. Inténtalo de nuevo.');
-      } else if (code === 'auth/unauthorized-domain') {
-        setAuthError(
-          `Este dominio (${window.location.hostname}) aún no está autorizado en Firebase Auth. Agrégalo en Firebase Console > Authentication > Settings > Authorized domains.`
-        );
-      } else if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
-        setAuthError(
-          'Error de red al conectar con Google (auth/network-request-failed). Si estás dentro de WhatsApp, abre la app directamente en Chrome o Safari. También puedes usar el inicio por redirección.'
-        );
-      } else if (msg.includes('INTERNAL ASSERTION FAILED')) {
-        setAuthError(
-          'La ventana de acceso de Google no pudo completarse porque el navegador bloqueó o interrumpió el pop-up. Usa el botón de redirección para iniciar sesión.'
-        );
-      } else {
-        setAuthError(msg || 'No se pudo iniciar sesión con Google.');
+      const formatted = formatAuthErrorMessage(code, msg);
+      setAuthError(formatted.text);
+      setIsNetworkFailure(formatted.isNet);
+      if (formatted.isNet) {
+        void runNetworkDiagnostic();
       }
     } finally {
       setIsSigningIn(false);
@@ -76,12 +180,20 @@ const AuthGate: React.FC = () => {
 
   const handleRedirectSignIn = async () => {
     if (isRedirecting) return;
+    clearRedirectError();
     setIsRedirecting(true);
     setAuthError(null);
+    setIsNetworkFailure(false);
+    setNetworkProbes(null);
     try {
       await signInWithRedirectGoogle();
     } catch (err: any) {
-      setAuthError(err?.message || 'Error al iniciar sesión por redirección.');
+      const formatted = formatAuthErrorMessage(err?.code || '', String(err?.message || ''));
+      setAuthError(formatted.text);
+      setIsNetworkFailure(formatted.isNet);
+      if (formatted.isNet) {
+        void runNetworkDiagnostic();
+      }
       setIsRedirecting(false);
     }
   };
@@ -100,6 +212,12 @@ const AuthGate: React.FC = () => {
     );
   }
 
+  const effectiveError =
+    authError ||
+    (redirectError ? formatAuthErrorMessage(redirectError.code || '', redirectError.message).text : null);
+  const showNetworkDiagnostic =
+    isNetworkFailure || redirectError?.code === 'auth/network-request-failed';
+
   if (accessStatus === 'unauthenticated') {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
@@ -115,10 +233,74 @@ const AuthGate: React.FC = () => {
             </p>
           </div>
 
-          {authError && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 text-left space-y-1">
+          {isInAppBrowser && (
+            <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 text-left space-y-2">
+              <div className="font-bold flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>Navegador integrado detectado (WhatsApp / Redes)</span>
+              </div>
+              <p className="text-[11px] leading-relaxed">
+                Estos visores suelen bloquear el acceso con Google. Abre esta página directamente en{' '}
+                <strong>Chrome</strong> o <strong>Safari</strong> (menú ⋮ → Abrir en navegador).
+              </p>
+              <button
+                type="button"
+                onClick={handleCopyUrl}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-[11px] font-semibold cursor-pointer"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedLink ? 'Enlace copiado' : 'Copiar enlace para Chrome / Safari'}</span>
+              </button>
+            </div>
+          )}
+
+          {effectiveError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 text-left space-y-2">
               <p className="font-bold">Aviso de inicio de sesión:</p>
-              <p>{authError}</p>
+              <p className="leading-relaxed">{effectiveError}</p>
+
+              {showNetworkDiagnostic && (
+                <div className="pt-2 border-t border-rose-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-rose-900 flex items-center gap-1">
+                      <Wifi className="w-3.5 h-3.5" />
+                      Diagnóstico de red móvil hacia Google/Firebase:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void runNetworkDiagnostic()}
+                      disabled={isProbingNetwork}
+                      className="text-[11px] font-semibold underline text-rose-900 hover:text-rose-700 cursor-pointer"
+                    >
+                      {isProbingNetwork ? 'Probando...' : 'Reprobar'}
+                    </button>
+                  </div>
+                  {networkProbes ? (
+                    <ul className="space-y-1 text-[11px]">
+                      {networkProbes.map((p) => (
+                        <li key={p.host} className="flex items-center justify-between gap-2">
+                          <span className="truncate">{p.label}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-bold shrink-0 ${
+                              p.reachable
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-rose-200 text-rose-950'
+                            }`}
+                          >
+                            {p.reachable ? 'Responde' : 'Bloqueado / Sin respuesta'}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : isProbingNetwork ? (
+                    <p className="text-[11px] text-rose-700">Comprobando conexión con Google y Firebase...</p>
+                  ) : null}
+                  <p className="text-[11px] text-rose-900 leading-relaxed pt-1">
+                    Sugerencia: en datos móviles (LTE), prueba activar una <strong>VPN</strong>, cambiar a{' '}
+                    <strong>Wi-Fi</strong> o desactivar DNS privado / bloqueadores de anuncios.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -148,7 +330,16 @@ const AuthGate: React.FC = () => {
               ) : (
                 <LogIn className="w-4 h-4 text-amber-600" />
               )}
-              <span>{isRedirecting ? 'Redirigiendo...' : 'Acceder mediante Redirección (Ideal para Móviles / WhatsApp)'}</span>
+              <span>{isRedirecting ? 'Redirigiendo...' : 'Acceder mediante Redirección (Alternativa móvil)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyUrl}
+              className="w-full py-1.5 px-3 text-gray-500 hover:text-gray-800 font-medium text-[11px] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedLink ? 'Enlace copiado al portapapeles' : `Copiar enlace (${window.location.hostname})`}</span>
             </button>
           </div>
         </div>

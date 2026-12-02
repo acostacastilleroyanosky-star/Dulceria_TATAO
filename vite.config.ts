@@ -1,14 +1,54 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
+      },
+    },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'firebase-firestore',
+                test: /node_modules\/(@?firebase\/firestore|@grpc)\//,
+                priority: 35,
+              },
+              {
+                name: 'firebase-core',
+                test: /node_modules\/(@?firebase)\//,
+                priority: 30,
+              },
+              {
+                name: 'recharts',
+                test: /node_modules\/(recharts|d3-.*|victory-vendor)\//,
+                priority: 25,
+              },
+              {
+                name: 'motion',
+                test: /node_modules\/(motion|framer-motion)\//,
+                priority: 20,
+              },
+              {
+                name: 'react-vendor',
+                test: /node_modules\/(react|react-dom|scheduler)\//,
+                priority: 15,
+              },
+              {
+                name: 'baseline-data',
+                test: /src\/data\/datos_tatao\.json/,
+                priority: 10,
+              },
+            ],
+          },
+        },
       },
     },
     server: {

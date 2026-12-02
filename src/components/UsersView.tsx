@@ -1,24 +1,25 @@
-import React, { useState } from 'react';
-import { useApp } from '../context/AppContext';
-import { UsuarioAutorizado } from '../types';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Users,
-  UserPlus,
+  Activity,
+  KeyRound,
+  RefreshCw,
   Shield,
   ShieldAlert,
-  Mail,
-  CheckCircle,
-  XCircle,
-  Trash2,
-  Edit2,
-  Search,
-  KeyRound,
-  Info,
-  UserCheck,
-  Clock,
-  Activity,
-  RefreshCw,
+  UserPlus,
+  Users,
 } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
+import {
+  isPrimaryAdminEmail,
+  UserFirestoreCloudStatus,
+  verifyUsersFirestoreSyncStatus,
+} from '../lib/firestoreStore';
+import { UsuarioAutorizado } from '../types';
+import { ConfirmModal } from './ConfirmModal';
+import { AuditHistoryTab } from './users/AuditHistoryTab';
+import { UserFormModal } from './users/UserFormModal';
+import { UsersDirectoryTab } from './users/UsersDirectoryTab';
 
 export const UsersView: React.FC = () => {
   const {
@@ -36,8 +37,31 @@ export const UsersView: React.FC = () => {
   } = useApp();
 
   const isAdmin = currentUserRole === 'Administrador';
+  const { user: authUser } = useAuth();
   const [syncResultMsg, setSyncResultMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [cloudStatusByEmail, setCloudStatusByEmail] = useState<Record<string, UserFirestoreCloudStatus>>({});
+  const [isCheckingCloudStatus, setIsCheckingCloudStatus] = useState(false);
   const pendingUserSyncOps = pendingSyncOps.filter((op) => op.payload.kind === 'usuario_sync');
+
+  const refreshCloudStatus = useCallback(async () => {
+    if (!isAdmin || !isOnline || !authUser?.email) return;
+    setIsCheckingCloudStatus(true);
+    try {
+      const statusMap = await verifyUsersFirestoreSyncStatus(
+        usuariosAutorizados,
+        isPrimaryAdminEmail(authUser.email)
+      );
+      setCloudStatusByEmail(statusMap);
+    } catch {
+      // Non-fatal if Firestore temporarily unreachable
+    } finally {
+      setIsCheckingCloudStatus(false);
+    }
+  }, [isAdmin, isOnline, authUser?.email, usuariosAutorizados]);
+
+  useEffect(() => {
+    void refreshCloudStatus();
+  }, [refreshCloudStatus, pendingUserSyncOps.length]);
 
   const [activeTab, setActiveTab] = useState<'usuarios' | 'historial'>('usuarios');
   const [searchTerm, setSearchTerm] = useState('');
@@ -52,6 +76,7 @@ export const UsersView: React.FC = () => {
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UsuarioAutorizado | null>(null);
+  const [deletingUser, setDeletingUser] = useState<UsuarioAutorizado | null>(null);
 
   // Form State
   const [email, setEmail] = useState('');
@@ -129,47 +154,57 @@ export const UsersView: React.FC = () => {
     closeModal();
   };
 
-  const handleDelete = (user: UsuarioAutorizado) => {
+  const handleRequestDelete = (user: UsuarioAutorizado) => {
     if (user.email === 'acostacastilleroyanosky@gmail.com') {
-      window.alert('No se puede eliminar la cuenta principal de administración del sistema.');
+      setSyncResultMsg({
+        ok: false,
+        text: 'No se puede eliminar la cuenta principal de administración del sistema.',
+      });
       return;
     }
-    const confirmed = window.confirm(
-      `¿Está seguro de revocar el acceso a "${user.nombre || user.email}"?`
-    );
-    if (confirmed) {
-      deleteUsuarioAutorizado(user.id);
-    }
+    setDeletingUser(user);
   };
 
-  const filteredUsers = usuariosAutorizados.filter((u) => {
-    const matchesSearch =
-      u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (u.nombre && u.nombre.toLowerCase().includes(searchTerm.toLowerCase()));
-    const matchesRole = filterRole === 'Todos' || u.rol === filterRole;
-    return matchesSearch && matchesRole;
-  });
-
-  const auditModules = Array.from(new Set(historialAuditoria.map((item) => item.modulo))).sort((a, b) =>
-    a.localeCompare(b, 'es', { sensitivity: 'base' })
+  const filteredUsers = useMemo(
+    () =>
+      usuariosAutorizados.filter((u) => {
+        const matchesSearch =
+          u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          (u.nombre && u.nombre.toLowerCase().includes(searchTerm.toLowerCase()));
+        const matchesRole = filterRole === 'Todos' || u.rol === filterRole;
+        return matchesSearch && matchesRole;
+      }),
+    [usuariosAutorizados, searchTerm, filterRole]
   );
 
-  const filteredAudit = historialAuditoria.filter((item) => {
-    const q = auditSearch.toLowerCase();
-    const matchesSearch =
-      !q ||
-      item.usuarioEmail.toLowerCase().includes(q) ||
-      item.nombreUsuario.toLowerCase().includes(q) ||
-      item.modulo.toLowerCase().includes(q) ||
-      item.descripcion.toLowerCase().includes(q) ||
-      (item.detalles && item.detalles.toLowerCase().includes(q));
-    const matchesAction = auditActionFilter === 'Todos' || item.accion === auditActionFilter;
-    const matchesModule = auditModuleFilter === 'Todos' || item.modulo === auditModuleFilter;
-    const itemDay = item.fecha ? item.fecha.slice(0, 10) : '';
-    const matchesDesde = !auditDesde || (itemDay !== '' && itemDay >= auditDesde);
-    const matchesHasta = !auditHasta || (itemDay !== '' && itemDay <= auditHasta);
-    return matchesSearch && matchesAction && matchesModule && matchesDesde && matchesHasta;
-  });
+  const auditModules = useMemo(
+    () =>
+      Array.from(new Set(historialAuditoria.map((item) => item.modulo))).sort((a, b) =>
+        a.localeCompare(b, 'es', { sensitivity: 'base' })
+      ),
+    [historialAuditoria]
+  );
+
+  const filteredAudit = useMemo(
+    () =>
+      historialAuditoria.filter((item) => {
+        const q = auditSearch.toLowerCase();
+        const matchesSearch =
+          !q ||
+          item.usuarioEmail.toLowerCase().includes(q) ||
+          item.nombreUsuario.toLowerCase().includes(q) ||
+          item.modulo.toLowerCase().includes(q) ||
+          item.descripcion.toLowerCase().includes(q) ||
+          (item.detalles && item.detalles.toLowerCase().includes(q));
+        const matchesAction = auditActionFilter === 'Todos' || item.accion === auditActionFilter;
+        const matchesModule = auditModuleFilter === 'Todos' || item.modulo === auditModuleFilter;
+        const itemDay = item.fecha ? item.fecha.slice(0, 10) : '';
+        const matchesDesde = !auditDesde || (itemDay !== '' && itemDay >= auditDesde);
+        const matchesHasta = !auditHasta || (itemDay !== '' && itemDay <= auditHasta);
+        return matchesSearch && matchesAction && matchesModule && matchesDesde && matchesHasta;
+      }),
+    [historialAuditoria, auditSearch, auditActionFilter, auditModuleFilter, auditDesde, auditHasta]
+  );
 
   const countTotal = usuariosAutorizados.length;
   const countAdmins = usuariosAutorizados.filter((u) => u.rol === 'Administrador').length;
@@ -208,6 +243,7 @@ export const UsersView: React.FC = () => {
                   setSyncResultMsg(null);
                   const res = await syncUsersPermissions();
                   setSyncResultMsg({ ok: res.ok, text: res.message });
+                  void refreshCloudStatus();
                 }}
                 disabled={isSyncing || !isOnline}
                 className="inline-flex items-center gap-2 bg-amber-600/80 hover:bg-amber-600 disabled:opacity-50 text-white font-semibold px-3.5 py-2.5 rounded-xl border border-amber-400/40 shadow transition-colors cursor-pointer text-sm"
@@ -313,552 +349,80 @@ export const UsersView: React.FC = () => {
       </div>
 
       {activeTab === 'usuarios' ? (
-        <>
-          {/* Tarjetas Resumen */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-xs flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-stone-500 uppercase tracking-wider">Total Registrados</p>
-                <p className="text-2xl font-bold text-stone-900 mt-1">{countTotal}</p>
-              </div>
-              <div className="w-11 h-11 rounded-lg bg-amber-50 text-amber-800 flex items-center justify-center">
-                <Users className="w-6 h-6" />
-              </div>
-            </div>
-
-            <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-xs flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-stone-500 uppercase tracking-wider">Administradores</p>
-                <p className="text-2xl font-bold text-amber-700 mt-1">{countAdmins}</p>
-              </div>
-              <div className="w-11 h-11 rounded-lg bg-amber-100/70 text-amber-800 flex items-center justify-center">
-                <Shield className="w-6 h-6" />
-              </div>
-            </div>
-
-            <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-xs flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-stone-500 uppercase tracking-wider">Operadores</p>
-                <p className="text-2xl font-bold text-blue-700 mt-1">{countOperadores}</p>
-              </div>
-              <div className="w-11 h-11 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center">
-                <UserCheck className="w-6 h-6" />
-              </div>
-            </div>
-
-            <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-xs flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-stone-500 uppercase tracking-wider">Lectores</p>
-                <p className="text-2xl font-bold text-stone-700 mt-1">{countLectores}</p>
-              </div>
-              <div className="w-11 h-11 rounded-lg bg-stone-100 text-stone-700 flex items-center justify-center">
-                <Info className="w-6 h-6" />
-              </div>
-            </div>
-          </div>
-
-          {/* Barra de Filtros y Búsqueda */}
-          <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-xs flex flex-col md:flex-row gap-4 items-center justify-between">
-            <div className="relative w-full md:w-80">
-              <Search className="w-4 h-4 absolute left-3 top-3 text-stone-400" />
-              <input
-                type="text"
-                placeholder="Buscar por correo o nombre..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 border border-stone-300 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
-              <span className="text-xs font-medium text-stone-500 whitespace-nowrap">Filtrar Rol:</span>
-              {(['Todos', 'Administrador', 'Operador', 'Lector'] as const).map((r) => (
-                <button
-                  key={r}
-                  onClick={() => setFilterRole(r)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    filterRole === r
-                      ? 'bg-amber-800 text-white'
-                      : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
-                  }`}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Tabla de Usuarios */}
-          <div className="bg-white rounded-xl border border-stone-200 shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-stone-700">
-                <thead className="bg-stone-50 border-b border-stone-200 text-xs font-semibold text-stone-500 uppercase tracking-wider">
-                  <tr>
-                    <th className="py-3 px-4">Usuario</th>
-                    <th className="py-3 px-4">Correo Gmail</th>
-                    <th className="py-3 px-4">Rol Asignado</th>
-                    <th className="py-3 px-4 text-center">Estado</th>
-                    <th className="py-3 px-4">Fecha Alta</th>
-                    <th className="py-3 px-4 text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {filteredUsers.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-stone-500 text-sm">
-                        No se encontraron usuarios que coincidan con la búsqueda.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredUsers.map((user) => {
-                      const isPrimaryAdmin = user.email === 'acostacastilleroyanosky@gmail.com';
-                      const initials = (user.nombre || user.email)
-                        .split(' ')
-                        .map((n: string) => n[0])
-                        .slice(0, 2)
-                        .join('')
-                        .toUpperCase();
-
-                      return (
-                        <tr key={user.id} className="hover:bg-amber-50/30 transition-colors">
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-3">
-                              <div
-                                className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs ${
-                                  user.rol === 'Administrador'
-                                    ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                                    : user.rol === 'Operador'
-                                    ? 'bg-blue-100 text-blue-800 border border-blue-300'
-                                    : 'bg-stone-100 text-stone-700 border border-stone-300'
-                                }`}
-                              >
-                                {initials}
-                              </div>
-                              <div>
-                                <p className="font-semibold text-stone-900 flex items-center gap-1.5">
-                                  {user.nombre || 'Usuario'}
-                                  {isPrimaryAdmin && (
-                                    <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-1.5 py-0.2 rounded border border-amber-300">
-                                      Principal
-                                    </span>
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-1.5 font-mono text-xs text-stone-600">
-                              <Mail className="w-3.5 h-3.5 text-stone-400" />
-                              <span>{user.email}</span>
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                                user.rol === 'Administrador'
-                                  ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                                  : user.rol === 'Operador'
-                                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                  : 'bg-stone-100 text-stone-700 border border-stone-200'
-                              }`}
-                            >
-                              <Shield className="w-3 h-3" />
-                              {user.rol}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <button
-                              onClick={() => {
-                                if (isPrimaryAdmin || !isAdmin) return;
-                                updateUsuarioAutorizado(user.id, { activo: !user.activo });
-                              }}
-                              disabled={isPrimaryAdmin || !isAdmin}
-                              title={
-                                !isAdmin
-                                  ? 'Solo los administradores pueden cambiar el estado del usuario'
-                                  : isPrimaryAdmin
-                                  ? 'No se puede desactivar el administrador principal'
-                                  : 'Clic para alternar estado'
-                              }
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-opacity ${
-                                user.activo
-                                  ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                                  : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
-                              } ${isPrimaryAdmin || !isAdmin ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}`}
-                            >
-                              {user.activo ? (
-                                <>
-                                  <CheckCircle className="w-3 h-3 text-emerald-600" />
-                                  Activo
-                                </>
-                              ) : (
-                                <>
-                                  <XCircle className="w-3 h-3 text-rose-600" />
-                                  Inactivo
-                                </>
-                              )}
-                            </button>
-                          </td>
-
-                          <td className="py-3 px-4 text-xs text-stone-500">
-                            {user.fechaAgregado}
-                          </td>
-
-                          <td className="py-3 px-4 text-right">
-                            {isAdmin ? (
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  onClick={() => openEditModal(user)}
-                                  className="p-1.5 text-stone-500 hover:text-amber-800 hover:bg-amber-50 rounded-md transition-colors cursor-pointer"
-                                  title="Editar usuario"
-                                >
-                                  <Edit2 className="w-4 h-4" />
-                                </button>
-                                {!isPrimaryAdmin && (
-                                  <button
-                                    onClick={() => handleDelete(user)}
-                                    className="p-1.5 text-stone-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                                    title="Revocar acceso"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-[11px] text-stone-400 italic">Solo lectura</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
+        <UsersDirectoryTab
+          isAdmin={isAdmin}
+          searchTerm={searchTerm}
+          filterRole={filterRole}
+          filteredUsers={filteredUsers}
+          countTotal={countTotal}
+          countAdmins={countAdmins}
+          countOperadores={countOperadores}
+          countLectores={countLectores}
+          cloudStatusByEmail={cloudStatusByEmail}
+          isCheckingCloudStatus={isCheckingCloudStatus}
+          onSearchTermChange={setSearchTerm}
+          onFilterRoleChange={setFilterRole}
+          onEditUser={openEditModal}
+          onToggleUserActive={(user) => updateUsuarioAutorizado(user.id, { activo: !user.activo })}
+          onRequestDeleteUser={handleRequestDelete}
+        />
       ) : (
-        <>
-          {/* Historial de Accesos y Modificaciones */}
-          <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-xs space-y-3">
-            <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-              <div className="relative w-full lg:w-80">
-                <Search className="w-4 h-4 absolute left-3 top-3 text-stone-400" />
-                <input
-                  type="text"
-                  placeholder="Buscar en historial (usuario, módulo, detalle...)"
-                  value={auditSearch}
-                  onChange={(e) => setAuditSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 border border-stone-300 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 text-xs">
-                  <span className="font-medium text-stone-500">Módulo:</span>
-                  <select
-                    value={auditModuleFilter}
-                    onChange={(e) => setAuditModuleFilter(e.target.value)}
-                    className="h-8 px-2 border border-stone-300 rounded-lg bg-white text-xs text-stone-800 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20"
-                  >
-                    <option value="Todos">Todos</option>
-                    {auditModules.map((mod) => (
-                      <option key={mod} value={mod}>
-                        {mod}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-1.5 text-xs">
-                  <span className="font-medium text-stone-500">Desde:</span>
-                  <input
-                    type="date"
-                    value={auditDesde}
-                    onChange={(e) => setAuditDesde(e.target.value)}
-                    className="h-8 px-2 border border-stone-300 rounded-lg bg-white text-xs text-stone-800 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20"
-                  />
-                </div>
-
-                <div className="flex items-center gap-1.5 text-xs">
-                  <span className="font-medium text-stone-500">Hasta:</span>
-                  <input
-                    type="date"
-                    value={auditHasta}
-                    onChange={(e) => setAuditHasta(e.target.value)}
-                    className="h-8 px-2 border border-stone-300 rounded-lg bg-white text-xs text-stone-800 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20"
-                  />
-                </div>
-
-                {(auditSearch || auditActionFilter !== 'Todos' || auditModuleFilter !== 'Todos' || auditDesde || auditHasta) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuditSearch('');
-                      setAuditActionFilter('Todos');
-                      setAuditModuleFilter('Todos');
-                      setAuditDesde('');
-                      setAuditHasta('');
-                    }}
-                    className="px-2.5 py-1.5 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer"
-                  >
-                    Limpiar filtros
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 w-full overflow-x-auto pb-1">
-              <span className="text-xs font-medium text-stone-500 whitespace-nowrap">Filtrar Acción:</span>
-              {(['Todos', 'Acceso / Login', 'Creación', 'Modificación', 'Cambio de Rol', 'Anulación', 'Eliminación'] as const).map((act) => (
-                <button
-                  key={act}
-                  onClick={() => setAuditActionFilter(act)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    auditActionFilter === act
-                      ? 'bg-amber-800 text-white'
-                      : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
-                  }`}
-                >
-                  {act}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-stone-200 shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-stone-700">
-                <thead className="bg-stone-50 border-b border-stone-200 text-xs font-semibold text-stone-500 uppercase tracking-wider">
-                  <tr>
-                    <th className="py-3 px-4">Fecha y Hora</th>
-                    <th className="py-3 px-4">Usuario Responsable</th>
-                    <th className="py-3 px-4">Rol</th>
-                    <th className="py-3 px-4">Acción</th>
-                    <th className="py-3 px-4">Módulo</th>
-                    <th className="py-3 px-4">Descripción y Detalles</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {filteredAudit.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-stone-500 text-sm">
-                        No hay registros en el historial de accesos y modificaciones.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredAudit.map((item) => {
-                      const fechaFormateada = item.fecha
-                        ? new Date(item.fecha).toLocaleString('es-ES', {
-                            dateStyle: 'short',
-                            timeStyle: 'medium',
-                          })
-                        : 'N/D';
-
-                      const accionBg =
-                        item.accion === 'Acceso / Login'
-                          ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
-                          : item.accion === 'Creación'
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                          : item.accion === 'Modificación'
-                          ? 'bg-blue-100 text-blue-800 border-blue-200'
-                          : item.accion === 'Cambio de Rol'
-                          ? 'bg-purple-100 text-purple-800 border-purple-200'
-                          : item.accion === 'Anulación'
-                          ? 'bg-amber-100 text-amber-800 border-amber-200'
-                          : 'bg-rose-100 text-rose-800 border-rose-200';
-
-                      return (
-                        <tr key={item.id} className="hover:bg-amber-50/30 transition-colors">
-                          <td className="py-3 px-4 font-mono text-xs text-stone-600 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <Clock className="w-3.5 h-3.5 text-stone-400" />
-                              <span>{fechaFormateada}</span>
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <div>
-                              <p className="font-semibold text-stone-900 text-xs">{item.nombreUsuario}</p>
-                              <p className="font-mono text-[11px] text-stone-500">{item.usuarioEmail}</p>
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 text-stone-700 border border-stone-200">
-                              {item.rol}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${accionBg}`}>
-                              {item.accion}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 font-medium text-xs text-stone-800">
-                            {item.modulo}
-                          </td>
-
-                          <td className="py-3 px-4 text-xs text-stone-600">
-                            <p className="font-medium text-stone-900">{item.descripcion}</p>
-                            {item.detalles && (
-                              <p className="text-[11px] text-stone-500 mt-0.5 font-mono">{item.detalles}</p>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
+        <AuditHistoryTab
+          auditSearch={auditSearch}
+          auditActionFilter={auditActionFilter}
+          auditModuleFilter={auditModuleFilter}
+          auditDesde={auditDesde}
+          auditHasta={auditHasta}
+          auditModules={auditModules}
+          filteredAudit={filteredAudit}
+          onAuditSearchChange={setAuditSearch}
+          onAuditActionFilterChange={setAuditActionFilter}
+          onAuditModuleFilterChange={setAuditModuleFilter}
+          onAuditDesdeChange={setAuditDesde}
+          onAuditHastaChange={setAuditHasta}
+          onClearFilters={() => {
+            setAuditSearch('');
+            setAuditActionFilter('Todos');
+            setAuditModuleFilter('Todos');
+            setAuditDesde('');
+            setAuditHasta('');
+          }}
+        />
       )}
 
-      {/* Modal Crear / Editar Usuario */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="px-6 py-4 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-stone-900 flex items-center gap-2">
-                <Users className="w-5 h-5 text-amber-800" />
-                {editingUser ? 'Editar Usuario Autorizado' : 'Añadir Usuario Autorizado'}
-              </h2>
-              <button
-                onClick={closeModal}
-                className="text-stone-400 hover:text-stone-600 text-lg font-bold cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
+      <UserFormModal
+        isOpen={isModalOpen}
+        editingUser={editingUser}
+        email={email}
+        nombre={nombre}
+        rol={rol}
+        activo={activo}
+        formError={formError}
+        onEmailChange={setEmail}
+        onNombreChange={setNombre}
+        onRolChange={setRol}
+        onActivoChange={setActivo}
+        onSubmit={handleSubmit}
+        onClose={closeModal}
+      />
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              {formError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>{formError}</span>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Correo Electrónico (Gmail / Google Workspace) <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 absolute left-3 top-3 text-stone-400" />
-                  <input
-                    type="email"
-                    required
-                    placeholder="ejemplo@gmail.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 border border-stone-300 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-                  />
-                </div>
-                <p className="text-[11px] text-stone-500 mt-1">
-                  El usuario podrá acceder validando su cuenta de Google.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Nombre Completo / Apodo
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej: Carlos Panadero o Maité"
-                  value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
-                  className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Rol y Permisos en el Sistema <span className="text-rose-500">*</span>
-                </label>
-                <div className="space-y-2">
-                  {[
-                    {
-                      role: 'Administrador' as const,
-                      desc: 'Acceso total: puede modificar ajustes, usuarios, parámetros y repartos.',
-                    },
-                    {
-                      role: 'Operador' as const,
-                      desc: 'Registro diario: ventas, producción, recetas, materiales y gastos.',
-                    },
-                    {
-                      role: 'Lector' as const,
-                      desc: 'Solo lectura: visualización de balances, reportes y conciliaciones.',
-                    },
-                  ].map((item) => (
-                    <label
-                      key={item.role}
-                      className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-                        rol === item.role
-                          ? 'border-amber-600 bg-amber-50/50'
-                          : 'border-stone-200 hover:bg-stone-50'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="userRole"
-                        value={item.role}
-                        checked={rol === item.role}
-                        onChange={() => setRol(item.role)}
-                        className="mt-0.5 text-amber-800 focus:ring-amber-500"
-                      />
-                      <div>
-                        <p className="text-sm font-semibold text-stone-900">{item.role}</p>
-                        <p className="text-xs text-stone-500 mt-0.5">{item.desc}</p>
-                      </div>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-xs font-semibold text-stone-700 uppercase tracking-wider">
-                  Estado del Acceso
-                </span>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={activo}
-                    onChange={(e) => setActivo(e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-stone-200 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-800"></div>
-                  <span className="ml-2 text-xs font-medium text-stone-700">
-                    {activo ? 'Activo' : 'Inactivo'}
-                  </span>
-                </label>
-              </div>
-
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-stone-200">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  className="px-4 py-2 border border-stone-300 text-stone-700 text-sm font-medium rounded-lg hover:bg-stone-50 transition-colors cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-amber-800 hover:bg-amber-900 text-white text-sm font-semibold rounded-lg shadow transition-colors cursor-pointer"
-                >
-                  {editingUser ? 'Guardar Cambios' : 'Añadir Usuario'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        isOpen={!!deletingUser}
+        title="Revocar Acceso de Usuario"
+        message={
+          deletingUser
+            ? `¿Está seguro de revocar el acceso a "${deletingUser.nombre || deletingUser.email}"?`
+            : ''
+        }
+        confirmText="Revocar acceso"
+        onConfirm={() => {
+          if (deletingUser) {
+            deleteUsuarioAutorizado(deletingUser.id);
+            setDeletingUser(null);
+          }
+        }}
+        onCancel={() => setDeletingUser(null)}
+      />
     </div>
   );
 };

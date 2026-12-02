@@ -18,6 +18,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
 export const reportRateLimiter = createRateLimiter({
@@ -49,6 +50,12 @@ function enforceRateLimit(
 }
 
 app.use(express.json({ limit: '2mb' }));
+app.use('/api', (_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 
 // Healthcheck endpoint (official storage: Firebase Firestore)
 app.get('/api/health', async (_req, res) => {
@@ -95,6 +102,7 @@ app.post(
     const { accion, modulo, descripcion, detalles } = validated;
     const auditId = `aud_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
 
+    let persisted = true;
     try {
       await adminDb.collection('auditoria').doc(auditId).set({
         id: auditId,
@@ -107,6 +115,7 @@ app.post(
         updatedAt: FieldValue.serverTimestamp(),
       });
     } catch (err) {
+      persisted = false;
       console.error('Error persisting audit log to Firestore:', err);
     }
 
@@ -114,7 +123,7 @@ app.post(
       `[AUDITORIA ACCION] ${new Date().toISOString()} | Usuario: ${req.userEmail} (${req.userRole}) | Módulo: ${modulo} | Acción: ${accion} | ${descripcion}${detalles ? ` | ${detalles}` : ''}`
     );
 
-    res.json({ ok: true, auditId, receivedAt: new Date().toISOString() });
+    res.json({ ok: true, auditId, persisted, receivedAt: new Date().toISOString() });
   }
 );
 
@@ -256,7 +265,17 @@ app.post(
       return res.status(502).json({ error: 'La IA devolvió una respuesta vacía.' });
     }
 
-    const parsed = JSON.parse(rawText);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return res.status(502).json({ error: 'La IA devolvió un formato JSON inválido.' });
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return res.status(502).json({ error: 'La IA devolvió una estructura de reporte inesperada.' });
+    }
+
     res.json({ report: parsed });
   } catch (error: any) {
     console.error('Error generating AI report:', error);
