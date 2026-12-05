@@ -15,7 +15,6 @@ import { WarehouseKardexModal } from './warehouse/WarehouseKardexModal';
 export const WarehouseView: React.FC = () => {
   const {
     data,
-    currentUserRole,
     addAlmacenItem,
     updateAlmacenItem,
     deleteAlmacenItem,
@@ -140,7 +139,6 @@ export const WarehouseView: React.FC = () => {
         onClose={() => setMovementModal(null)}
         item={movementModal?.item || null}
         tipo={movementModal?.tipo || 'Entrada'}
-        currentUserRole={currentUserRole}
         onConfirm={(cant, concepto, comprobante, fecha, options) => {
           if (!movementModal) return { ok: false, message: 'No hay material seleccionado.' };
           return addMovimientoAlmacen(

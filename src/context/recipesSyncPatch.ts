@@ -1,5 +1,5 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import initialJson from '../data/datos_tatao.json';
+import { SEED_INICIAL_DATA } from '../data/seedInicial';
 import { calculatePortionCost } from '../lib/calculations';
 import type { PendingSyncOperation } from '../lib/syncQueue';
 import type { AlmacenItem, AppData, Receta } from '../types';
@@ -47,7 +47,7 @@ export function applyRecipesSyncPatchV5({
   let huevoMat = workingAlmacen.find(
     (m) => m.id === 'alm-huevo' || normalizeName(m.producto).includes('huevo')
   );
-  const presetAlmacen = (initialJson as unknown as AppData).almacen || [];
+  const presetAlmacen = SEED_INICIAL_DATA.almacen || [];
   if (!huevoMat) {
     const presetHuevo = presetAlmacen.find((m) => m.id === 'alm-huevo');
     if (presetHuevo) {
@@ -94,7 +94,7 @@ export function applyRecipesSyncPatchV5({
   };
 
   // 2. Insertar únicamente las recetas faltantes en orden topológico (sub-recetas base primero)
-  const presetRecetas = (initialJson as unknown as AppData).recetas || [];
+  const presetRecetas = SEED_INICIAL_DATA.recetas || [];
   const targetIds = [
     'rec-1794465946161', // Masa de hojaldre con Masoliver
     'rec-1795774990278', // Crema Pastelera

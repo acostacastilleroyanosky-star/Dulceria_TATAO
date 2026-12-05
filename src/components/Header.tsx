@@ -1,12 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { useAuth } from '../context/AuthContext';
-import {
-  Menu,
-  LogOut,
-  User as UserIcon,
-  HardDrive,
-} from 'lucide-react';
+import { Menu, HardDrive } from 'lucide-react';
 import { MODULE_INFO } from './header/moduleInfo';
 import { SyncStatusBadge } from './header/SyncStatusBadge';
 import { BackupModal } from './header/BackupModal';
@@ -30,12 +24,8 @@ export const Header: React.FC<HeaderProps> = ({
     lastCloudSync,
     pendingSyncOps,
     setIsCloudSyncModalOpen,
-    currentUserRole,
   } = useApp();
-  const { user, signInWithGoogle, signOut } = useAuth();
   const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
-
-  const canRestoreBackup = !user || !currentUserRole || currentUserRole === 'Administrador';
 
   const info = MODULE_INFO[currentModule] || {
     title: currentModule.toUpperCase(),
@@ -90,58 +80,6 @@ export const Header: React.FC<HeaderProps> = ({
             <HardDrive className="w-3.5 h-3.5 text-amber-700" />
             <span className="hidden sm:inline">Respaldos</span>
           </button>
-
-          {user ? (
-            <div className="flex items-center gap-1.5 bg-slate-100 pl-2 pr-1.5 py-1 rounded-full border border-slate-200">
-              <span className="text-[11px] font-semibold text-slate-700 max-w-[100px] truncate hidden sm:inline">
-                {user.displayName || user.email?.split('@')[0]}
-              </span>
-              {currentUserRole && (
-                <span
-                  className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full border ${
-                    currentUserRole === 'Administrador'
-                      ? 'bg-amber-100 text-amber-900 border-amber-300'
-                      : currentUserRole === 'Operador'
-                      ? 'bg-blue-100 text-blue-900 border-blue-300'
-                      : 'bg-stone-200 text-stone-800 border-stone-300'
-                  }`}
-                  title={`Rol del usuario: ${currentUserRole}`}
-                >
-                  {currentUserRole}
-                </span>
-              )}
-              {user.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt="Usuario"
-                  className="w-5 h-5 rounded-full object-cover"
-                />
-              ) : (
-                <div className="w-5 h-5 rounded-full bg-amber-600 text-white flex items-center justify-center text-[10px] font-bold">
-                  {(user.displayName || user.email || 'U')[0].toUpperCase()}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => signOut()}
-                className="p-1 text-slate-400 hover:text-rose-600 rounded-full hover:bg-slate-200 transition-colors cursor-pointer"
-                title="Cerrar sesión"
-                aria-label="Cerrar sesión"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => signInWithGoogle()}
-              className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-semibold border border-slate-200 transition-colors cursor-pointer"
-              title="Iniciar sesión con Google"
-            >
-              <UserIcon className="w-3.5 h-3.5 text-amber-600" />
-              <span className="hidden sm:inline">Acceder</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -156,7 +94,6 @@ export const Header: React.FC<HeaderProps> = ({
       <BackupModal
         isOpen={isBackupModalOpen}
         onClose={() => setIsBackupModalOpen(false)}
-        canRestoreBackup={canRestoreBackup}
       />
     </header>
   );

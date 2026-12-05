@@ -240,6 +240,30 @@ export function validateAppDataPayload(
     }
   }
 
+  for (const f of (raw.facturas as unknown[]) || []) {
+    if (
+      !isPlainObject(f) ||
+      !isBoundedString(f.id, 1, 128) ||
+      !isBoundedString(f.numero, 1, 40) ||
+      !isBoundedString(f.cliente, 1, 150) ||
+      !isBoundedString(f.fecha, 1, 20) ||
+      !isNonNegNumber(f.importeTotal)
+    ) {
+      return { ok: false, error: 'Registro inválido en facturas.' };
+    }
+  }
+
+  for (const j of (raw.justificaciones as unknown[]) || []) {
+    if (
+      !isPlainObject(j) ||
+      !isBoundedString(j.id, 1, 128) ||
+      !isBoundedString(j.fecha, 1, 20) ||
+      !isBoundedString(j.nota, 1, 1000)
+    ) {
+      return { ok: false, error: 'Registro inválido en justificaciones.' };
+    }
+  }
+
   const typedData = raw as unknown as AppData;
   const integrity = verifyDatasetIntegrity(typedData);
   if (!integrity.valid) {

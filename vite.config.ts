@@ -41,11 +41,6 @@ export default defineConfig(() => {
                 test: /node_modules\/(react|react-dom|scheduler)\//,
                 priority: 15,
               },
-              {
-                name: 'baseline-data',
-                test: /src\/data\/datos_tatao\.json/,
-                priority: 10,
-              },
             ],
           },
         },

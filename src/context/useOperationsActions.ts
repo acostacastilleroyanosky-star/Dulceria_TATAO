@@ -21,14 +21,11 @@ import {
   type EnqueueSyncOpFn,
   type LogAuditoriaFn,
   type ShowToastFn,
-  type UserRole,
 } from './appContextTypes';
 
 interface UseOperationsActionsParams {
   dataRef: MutableRefObject<AppData>;
   setData: Dispatch<SetStateAction<AppData>>;
-  userEmail?: string | null;
-  currentUserRole: UserRole | null;
   enqueueSyncOp: EnqueueSyncOpFn;
   logAuditoria: LogAuditoriaFn;
   showToast: ShowToastFn;
@@ -37,13 +34,11 @@ interface UseOperationsActionsParams {
 export function useOperationsActions({
   dataRef,
   setData,
-  userEmail,
-  currentUserRole,
   enqueueSyncOp,
   logAuditoria,
   showToast,
 }: UseOperationsActionsParams) {
-  const getActorEmail = () => userEmail?.trim().toLowerCase() || 'local';
+  const getActorEmail = () => 'Equipo local';
 
   // ----------------------------------------------------
   // PRODUCCIÓN
@@ -771,10 +766,6 @@ export function useOperationsActions({
   };
 
   const updateCajaConfig = (saldoInicial: number, fechaInicio: string) => {
-    if (userEmail && currentUserRole !== 'Administrador') {
-      showToast('error', 'Solo un Administrador puede modificar el saldo inicial de Caja.');
-      return;
-    }
     const cleanSaldo = Number.isFinite(saldoInicial) && saldoInicial >= 0 ? saldoInicial : 0;
     const cleanFecha = (fechaInicio || '').trim() || dataRef.current.caja.fechaInicio || '2026-09-21';
     const prevCaja = dataRef.current.caja;

@@ -20,13 +20,11 @@ import {
 interface BackupModalProps {
   isOpen: boolean;
   onClose: () => void;
-  canRestoreBackup: boolean;
 }
 
 export const BackupModal: React.FC<BackupModalProps> = ({
   isOpen,
   onClose,
-  canRestoreBackup,
 }) => {
   const {
     data,
@@ -386,7 +384,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               </button>
               <button
                 type="button"
-                disabled={!confirmOverwriteChecked || !canRestoreBackup}
+                disabled={!confirmOverwriteChecked}
                 onClick={handleConfirmImport}
                 className={`px-3.5 py-1.5 text-white font-semibold rounded-md disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${
                   pendingImport.analysis.requiresExplicitConfirmation
@@ -528,9 +526,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               <div>
                 <h4 className="font-bold text-gray-800 mb-0.5">Importar Respaldo</h4>
                 <p className="text-gray-500 text-[11px]">
-                  {canRestoreBackup
-                    ? 'Valida estructura, versiones y diferencias antes de respaldar y restaurar.'
-                    : 'Solo disponible para usuarios con rol Administrador.'}
+                  Valida estructura, versiones y diferencias antes de respaldar y restaurar.
                 </p>
               </div>
               <div>
@@ -543,9 +539,8 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                 />
                 <button
                   type="button"
-                  disabled={!canRestoreBackup}
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-md font-semibold flex items-center gap-1.5 shrink-0 transition-colors shadow-2xs cursor-pointer"
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-md font-semibold flex items-center gap-1.5 shrink-0 transition-colors shadow-2xs cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>Analizar JSON</span>
@@ -553,7 +548,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               </div>
             </div>
 
-            {safetyBackup && canRestoreBackup && (
+            {safetyBackup && (
               <div className="p-3 bg-sky-50 border border-sky-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[11px] text-sky-950">
                   <div className="font-bold flex items-center gap-1.5">
@@ -663,15 +658,13 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                         >
                           Descargar
                         </button>
-                        {canRestoreBackup && (
-                          <button
-                            type="button"
-                            onClick={() => handleRestoreFromHistory(snap.id)}
-                            className="px-2 py-1 bg-amber-700 hover:bg-amber-800 text-white rounded font-semibold cursor-pointer"
-                          >
-                            Restaurar
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreFromHistory(snap.id)}
+                          className="px-2 py-1 bg-amber-700 hover:bg-amber-800 text-white rounded font-semibold cursor-pointer"
+                        >
+                          Restaurar
+                        </button>
                       </div>
                     </div>
                   ))}

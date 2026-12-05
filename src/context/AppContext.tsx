@@ -20,13 +20,11 @@ import type {
   ModuleName,
 } from '../types';
 import { getDefaultDateRange, getQuickRange, QuickDatePreset } from '../utils/dateUtils';
-import { useAuth } from './AuthContext';
 import type {
   AppContextType,
   LogAuditoriaFn,
   ShowToastFn,
   SyncToastType,
-  UserRole,
 } from './appContextTypes';
 import { loadInitialAppData, NOTES_KEY, STORAGE_KEY } from './appDataNormalizer';
 import { applyRecipesSyncPatchV5 } from './recipesSyncPatch';
@@ -40,11 +38,7 @@ export type { AppContextType } from './appContextTypes';
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const { user, loading: authLoading } = useAuth();
   const [fatalError, setFatalError] = useState<Error | null>(null);
-  const [currentUserRole, setCurrentUserRole] = useState<UserRole | null>(null);
-  const currentUserRoleRef = useRef<UserRole | null>(currentUserRole);
-  currentUserRoleRef.current = currentUserRole;
 
   if (fatalError) {
     throw fatalError;
@@ -74,22 +68,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   }, [data]);
 
-  const getActorEmail = () => user?.email?.trim().toLowerCase() || 'local';
-
   const logAuditoria: LogAuditoriaFn = (accion, modulo, descripcion, detalles) => {
-    const email = getActorEmail();
-    const currentUsr = dataRef.current.usuariosAutorizados?.find(
-      (u) => u.email.toLowerCase() === email.toLowerCase()
-    );
-    const nombreUsuario = currentUsr?.nombre || email.split('@')[0];
-    const rol = currentUserRoleRef.current || currentUsr?.rol || 'Operador';
-
     const newItem: HistorialAuditoriaItem = {
       id: generateUniqueId('audit'),
       fecha: new Date().toISOString(),
-      usuarioEmail: email,
-      nombreUsuario,
-      rol,
+      usuarioEmail: 'local',
+      nombreUsuario: 'Equipo local',
+      rol: 'Administrador',
       accion,
       modulo,
       descripcion,
@@ -103,21 +88,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const cloudSync = useCloudSync({
-    user,
-    authLoading,
     dataRef,
     setData,
-    currentUserRole,
-    setCurrentUserRole,
     showToast,
     logAuditoria,
     setFatalError,
   });
 
   const backupActions = useBackupActions({
-    userEmail: user?.email,
-    currentUserRole,
-    accessStatus: cloudSync.accessStatus,
     isFirestoreReady: cloudSync.isFirestoreReady,
     dataRef,
     setData,
@@ -133,8 +111,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const operationsActions = useOperationsActions({
     dataRef,
     setData,
-    userEmail: user?.email,
-    currentUserRole,
     enqueueSyncOp: cloudSync.enqueueSyncOp,
     logAuditoria,
     showToast,
@@ -143,11 +119,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const catalogActions = useCatalogActions({
     dataRef,
     setData,
-    userEmail: user?.email,
-    currentUserRole,
-    setIsSyncing: cloudSync.setIsSyncing,
-    pendingQueueRef: cloudSync.pendingQueueRef,
-    flushSyncQueueInternal: cloudSync.flushSyncQueueInternal,
     enqueueSyncOp: cloudSync.enqueueSyncOp,
     logAuditoria,
     showToast,
@@ -187,11 +158,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Sincronización no duplicante de las 7 recetas canónicas e insumo Huevo
   useEffect(() => {
-    const { isFirestoreReady, hasServerRecetas, hasServerAlmacen, accessStatus } = cloudSync;
-    if (!isFirestoreReady || !hasServerRecetas || !hasServerAlmacen || accessStatus !== 'authorized') {
+    const { isFirestoreReady, hasServerRecetas, hasServerAlmacen } = cloudSync;
+    if (!isFirestoreReady || !hasServerRecetas || !hasServerAlmacen) {
       return;
     }
-    if (currentUserRole !== 'Administrador' && currentUserRole !== 'Operador') return;
 
     applyRecipesSyncPatchV5({
       dataRef,
@@ -207,8 +177,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     cloudSync.isFirestoreReady,
     cloudSync.hasServerRecetas,
     cloudSync.hasServerAlmacen,
-    cloudSync.accessStatus,
-    currentUserRole,
   ]);
 
   // Reconciliation note
@@ -279,10 +247,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     reconciliationNote,
     saveReconciliationNote,
 
-    accessStatus: cloudSync.accessStatus,
-    accessDeniedReason: cloudSync.accessDeniedReason,
-    retryAccessCheck: cloudSync.retryAccessCheck,
-    currentUserRole,
     isFirestoreReady: cloudSync.isFirestoreReady,
 
     pendingAlertsCount,
@@ -331,12 +295,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addReceta: catalogActions.addReceta,
     updateReceta: catalogActions.updateReceta,
     deleteReceta: catalogActions.deleteReceta,
-
-    usuariosAutorizados: data.usuariosAutorizados || [],
-    addUsuarioAutorizado: catalogActions.addUsuarioAutorizado,
-    updateUsuarioAutorizado: catalogActions.updateUsuarioAutorizado,
-    deleteUsuarioAutorizado: catalogActions.deleteUsuarioAutorizado,
-    syncUsersPermissions: catalogActions.syncUsersPermissions,
 
     historialAuditoria: data.historialAuditoria || [],
     logAuditoria,

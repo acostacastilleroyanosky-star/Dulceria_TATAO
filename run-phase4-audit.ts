@@ -245,10 +245,10 @@ function run() {
   const warehouseSrc = fs.readFileSync('src/components/WarehouseView.tsx', 'utf8');
   assert.match(warehouseSrc, /stockMinimo/, 'WarehouseView must support stockMinimo alerts');
 
-  // 6. Verify 7 canonical recipes in datos_tatao.json and non-duplicating sync patch v5
-  const baseline = JSON.parse(fs.readFileSync('src/data/datos_tatao.json', 'utf8')) as AppData;
+  // 6. Verify 7 canonical recipes in fixture and non-duplicating sync patch v5
+  const baseline = JSON.parse(fs.readFileSync('tests/fixtures/datos_tatao.fixture.json', 'utf8')) as AppData;
   const baselineRecetas = baseline.recetas || [];
-  assert.equal(baselineRecetas.length, 7, 'datos_tatao.json must define all 7 canonical recipes');
+  assert.equal(baselineRecetas.length, 7, 'datos_tatao.fixture.json must define all 7 canonical recipes');
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
   assert.equal(new Set(baselineRecetas.map((r) => r.id)).size, 7, 'Recipe IDs must be unique');
   assert.equal(new Set(baselineRecetas.map((r) => norm(r.nombre))).size, 7, 'Recipe names must be unique');

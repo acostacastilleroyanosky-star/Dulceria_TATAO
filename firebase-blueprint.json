@@ -11,23 +11,23 @@
     },
     "EmailRole": {
       "title": "EmailRole",
-      "description": "PII-free role and active access gate keyed by sanitized lowercase email.",
+      "description": "Legacy role table disabled and locked during open-access mode; existing records remain untouched.",
       "type": "object",
       "properties": {
         "rol": {
           "type": "string",
           "enum": ["Administrador", "Operador", "Lector"],
           "maxLength": 20,
-          "description": "Assigned role for access control."
+          "description": "Legacy assigned role."
         },
-        "activo": { "type": "boolean", "description": "Whether this account is active." },
+        "activo": { "type": "boolean", "description": "Whether this legacy record was active." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of update." }
       },
       "required": ["rol", "activo", "updatedAt"]
     },
     "UsuarioAutorizado": {
       "title": "UsuarioAutorizado",
-      "description": "Authorized Gmail user profile and role assignment (admin-only PII).",
+      "description": "Legacy authorized user directory disabled and locked during open-access mode; existing records remain untouched.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -62,7 +62,7 @@
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "maxLength": 150 }
       },
-      "required": ["siguienteVale", "periodo", "pagoPorDulceTrabajador", "gananciaPorUnidad", "reparto", "allowedEmails", "updatedAt"]
+      "required": ["siguienteVale", "periodo", "pagoPorDulceTrabajador", "gananciaPorUnidad", "reparto", "updatedAt"]
     },
     "ConfigCaja": {
       "title": "ConfigCaja",
@@ -75,7 +75,7 @@
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "maxLength": 150 }
       },
-      "required": ["saldoInicial", "fechaInicio", "allowedEmails", "updatedAt"]
+      "required": ["saldoInicial", "fechaInicio", "updatedAt"]
     },
     "RepartoSemanal": {
       "title": "RepartoSemanal",
@@ -107,7 +107,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "desde", "hasta", "ganancia", "administrador", "tatao", "carlos", "estado", "allowedEmails", "updatedAt"]
+      "required": ["id", "desde", "hasta", "ganancia", "administrador", "tatao", "carlos", "estado", "updatedAt"]
     },
     "Cliente": {
       "title": "Cliente",
@@ -123,7 +123,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "nombre", "telefono", "allowedEmails", "updatedAt"]
+      "required": ["id", "nombre", "telefono", "updatedAt"]
     },
     "Producto": {
       "title": "Producto",
@@ -139,7 +139,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "nombre", "precioVigente", "historicoPrecios", "allowedEmails", "updatedAt"]
+      "required": ["id", "nombre", "precioVigente", "historicoPrecios", "updatedAt"]
     },
     "ProduccionLote": {
       "title": "ProduccionLote",
@@ -168,7 +168,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "fecha", "producto", "cantidad", "merma", "costo", "allowedEmails", "updatedAt"]
+      "required": ["id", "fecha", "producto", "cantidad", "merma", "costo", "updatedAt"]
     },
     "VentaVale": {
       "title": "VentaVale",
@@ -198,7 +198,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "vale", "fecha", "cliente", "lineas", "importeTotal", "allowedEmails", "updatedAt"]
+      "required": ["id", "vale", "fecha", "cliente", "lineas", "importeTotal", "updatedAt"]
     },
     "GastoItem": {
       "title": "GastoItem",
@@ -230,7 +230,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "fecha", "categoria", "concepto", "importe", "formaPago", "allowedEmails", "updatedAt"]
+      "required": ["id", "fecha", "categoria", "concepto", "importe", "formaPago", "updatedAt"]
     },
     "AlmacenItem": {
       "title": "AlmacenItem",
@@ -252,7 +252,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "codigo", "producto", "unidad", "existencia", "precio", "fechaConteo", "movimientos", "allowedEmails", "updatedAt"]
+      "required": ["id", "codigo", "producto", "unidad", "existencia", "precio", "fechaConteo", "movimientos", "updatedAt"]
     },
     "FacturaItem": {
       "title": "FacturaItem",
@@ -288,7 +288,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "numero", "cliente", "telefono", "ci", "direccion", "fecha", "periodoVales", "valesIncluidos", "valesDetalle", "productosConsolidados", "importeTotal", "allowedEmails", "updatedAt"]
+      "required": ["id", "numero", "cliente", "telefono", "ci", "direccion", "fecha", "periodoVales", "valesIncluidos", "valesDetalle", "productosConsolidados", "importeTotal", "updatedAt"]
     },
     "JustificacionDiferencia": {
       "title": "JustificacionDiferencia",
@@ -303,7 +303,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "fecha", "nota", "fechaRegistro", "allowedEmails", "updatedAt"]
+      "required": ["id", "fecha", "nota", "fechaRegistro", "updatedAt"]
     },
     "Receta": {
       "title": "Receta",
@@ -326,7 +326,7 @@
         "allowedEmails": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "nombre", "ingredientes", "costoTotal", "allowedEmails", "updatedAt"]
+      "required": ["id", "nombre", "ingredientes", "costoTotal", "updatedAt"]
     }
   },
   "firestore": {
@@ -336,11 +336,11 @@
     },
     "/email_roles/{emailKey}": {
       "schema": { "$ref": "#/entities/EmailRole" },
-      "description": "PII-free role lookup table keyed by sanitized email."
+      "description": "Legacy role table locked during open-access mode."
     },
     "/usuarios_autorizados/{usuarioId}": {
       "schema": { "$ref": "#/entities/UsuarioAutorizado" },
-      "description": "Admin-only directory of authorized user accounts."
+      "description": "Legacy user directory locked during open-access mode."
     },
     "/config/meta": {
       "schema": { "$ref": "#/entities/ConfigMeta" },

@@ -18,7 +18,7 @@ import {
   ChevronDown,
   ChevronRight,
   BookOpen,
-  UserCheck,
+  Activity,
   FlaskConical,
 } from 'lucide-react';
 
@@ -52,7 +52,7 @@ function getDynamicVersionLabel(date = new Date()): string {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ isOpenMobile, onCloseMobile }) => {
-  const { currentModule, setCurrentModule, pendingAlertsCount, pendingRepartosCount, outOfStockRecetasCount, currentUserRole } = useApp();
+  const { currentModule, setCurrentModule, pendingAlertsCount, pendingRepartosCount, outOfStockRecetasCount } = useApp();
   const [versionLabel, setVersionLabel] = useState<string>(() => getDynamicVersionLabel());
 
   useEffect(() => {
@@ -290,14 +290,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpenMobile, onCloseMobile })
             </button>
           </div>
 
-          {/* Menú Desplegable: AJUSTES (con Submenús: Usuarios, Alertas) */}
+          {/* Menú Desplegable: AJUSTES (con Submenús: Historial, Alertas) */}
           <div className="pt-1 mt-1 border-t border-slate-800">
             <button
               type="button"
               onClick={() => {
                 if (!isAjustesOpen) {
                   setIsAjustesOpen(true);
-                  if (!isAjustesActive) handleSelect('Usuarios');
+                  if (!isAjustesActive) handleSelect('Ajustes');
                 } else {
                   setIsAjustesOpen(false);
                 }
@@ -337,15 +337,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpenMobile, onCloseMobile })
               <div className="ml-4 pl-2 border-l border-slate-700/80 mt-0.5 space-y-0.5">
                 <button
                   type="button"
-                  onClick={() => handleSelect('Usuarios')}
+                  onClick={() => handleSelect('Ajustes')}
                   className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs rounded-md transition-colors ${
                     currentModule === 'Usuarios' || currentModule === 'Ajustes'
                       ? 'bg-amber-500 text-slate-950 font-semibold shadow-xs'
                       : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                   }`}
                 >
-                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>Usuarios</span>
+                  <Activity className="w-3.5 h-3.5 shrink-0" />
+                  <span>Historial</span>
                 </button>
 
                 <button
@@ -380,22 +380,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpenMobile, onCloseMobile })
 
         {/* Sidebar Footer */}
         <div className="p-3 border-t border-slate-800 text-[10px] text-slate-400 text-center space-y-1">
-          {currentUserRole && (
-            <div className="flex items-center justify-center gap-1.5 pb-0.5">
-              <span className="text-[10px] text-slate-400">Rol activo:</span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                  currentUserRole === 'Administrador'
-                    ? 'bg-amber-950/80 text-amber-300 border-amber-500/40'
-                    : currentUserRole === 'Operador'
-                    ? 'bg-blue-950/80 text-blue-300 border-blue-500/40'
-                    : 'bg-slate-800 text-slate-300 border-slate-700'
-                }`}
-              >
-                {currentUserRole}
-              </span>
-            </div>
-          )}
           <div>Dulcería TATAO &copy; 2026</div>
           <div className="text-slate-500 font-mono">{versionLabel}</div>
         </div>

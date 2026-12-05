@@ -8,7 +8,7 @@ import {
 import type { AppData } from './src/types';
 
 function runPanelBaselineAudit() {
-  const raw = fs.readFileSync('src/data/datos_tatao.json', 'utf8');
+  const raw = fs.readFileSync('tests/fixtures/datos_tatao.fixture.json', 'utf8');
   const data = JSON.parse(raw) as AppData;
 
   const desde = data.meta.periodo?.desde || '2026-09-21';

@@ -12,22 +12,17 @@ import type {
   PuntoRestauracionSnapshot,
   Receta,
   RestorationAuditReport,
-  UsuarioAutorizado,
   VentaVale,
 } from '../types';
 import type { QuickDatePreset } from '../utils/dateUtils';
 import type { ImportAnalysisResult } from '../lib/dataIntegrity';
-import type { UserAccessDenyReason } from '../lib/firestoreStore';
 import type { PendingSyncOperation, SyncOperationPayload } from '../lib/syncQueue';
-
-export type AccessStatus = 'loading' | 'unauthenticated' | 'authorized' | 'denied';
-export type UserRole = 'Administrador' | 'Operador' | 'Lector';
 
 export type SyncToastType = 'success' | 'error' | 'info';
 export type ShowToastFn = (type: SyncToastType, text: string, ms?: number) => void;
 
 export type LogAuditoriaFn = (
-  accion: 'Acceso / Login' | 'Creación' | 'Modificación' | 'Anulación' | 'Eliminación' | 'Cambio de Rol',
+  accion: 'Creación' | 'Modificación' | 'Anulación' | 'Eliminación',
   modulo: string,
   descripcion: string,
   detalles?: string
@@ -51,11 +46,7 @@ export interface AppContextType {
   reconciliationNote: string;
   saveReconciliationNote: (note: string) => void;
 
-  // Estado de acceso y Firestore
-  accessStatus: AccessStatus;
-  accessDeniedReason: UserAccessDenyReason | 'offline_verification' | null;
-  retryAccessCheck: () => void;
-  currentUserRole: UserRole | null;
+  // Estado de Firestore
   isFirestoreReady: boolean;
 
   // Contador global de alertas pendientes, repartos pendientes y recetas con material agotado
@@ -139,14 +130,7 @@ export interface AppContextType {
   updateReceta: (id: string, rec: Partial<Receta>) => void;
   deleteReceta: (id: string) => void;
 
-  // Ajustes -> Usuarios
-  usuariosAutorizados: UsuarioAutorizado[];
-  addUsuarioAutorizado: (usr: Omit<UsuarioAutorizado, 'id' | 'fechaAgregado'>) => void;
-  updateUsuarioAutorizado: (id: string, usr: Partial<UsuarioAutorizado>) => void;
-  deleteUsuarioAutorizado: (id: string) => void;
-  syncUsersPermissions: () => Promise<{ ok: boolean; message: string }>;
-
-  // Historial de Accesos y Modificaciones
+  // Historial de Modificaciones
   historialAuditoria: HistorialAuditoriaItem[];
   logAuditoria: LogAuditoriaFn;
 

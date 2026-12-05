@@ -20,18 +20,13 @@ import type {
   RestorationAuditReport,
 } from '../types';
 import type {
-  AccessStatus,
   LogAuditoriaFn,
   ShowToastFn,
   SyncToastType,
-  UserRole,
 } from './appContextTypes';
 import { normalizeData, STORAGE_KEY } from './appDataNormalizer';
 
 interface UseBackupActionsParams {
-  userEmail?: string | null;
-  currentUserRole: UserRole | null;
-  accessStatus: AccessStatus;
   isFirestoreReady: boolean;
   dataRef: MutableRefObject<AppData>;
   setData: Dispatch<SetStateAction<AppData>>;
@@ -45,9 +40,6 @@ interface UseBackupActionsParams {
 }
 
 export function useBackupActions({
-  userEmail,
-  currentUserRole,
-  accessStatus,
   isFirestoreReady,
   dataRef,
   setData,
@@ -83,8 +75,6 @@ export function useBackupActions({
 
   // Automatic periodic local backup snapshot when dataset fingerprint changes
   useEffect(() => {
-    if (accessStatus !== 'authorized') return;
-
     const maybeCreateAutoSnapshot = () => {
       const current = dataRef.current;
       const hash = computeDatasetFingerprint(current);
@@ -104,7 +94,7 @@ export function useBackupActions({
       window.clearTimeout(bootTimer);
       window.clearInterval(intervalId);
     };
-  }, [accessStatus, isFirestoreReady]);
+  }, [isFirestoreReady]);
 
   // Exportar respaldo con metadatos de versión, fecha, origen y huella de integridad
   const exportBackup = () => {
@@ -137,12 +127,10 @@ export function useBackupActions({
     return snap;
   };
 
-  // Pre-análisis de respaldo sin sobrescribir datos
   const analyzeBackup = (backupContent: string, fileName?: string): ImportAnalysisResult => {
     return analyzeImportDataset(backupContent, dataRef.current, fileName);
   };
 
-  // Obtener el último punto de restauración automático previo a importación
   const getLatestSafetyBackup = (): PuntoRestauracionSnapshot | null => {
     try {
       const raw = localStorage.getItem(SAFETY_BACKUP_STORAGE_KEY);
@@ -155,19 +143,11 @@ export function useBackupActions({
     }
   };
 
-  // Importar y aplicar respaldo tras validación estructural, respaldo automático previo, verificación posterior e informe detallado
   const importBackup = (
     backupContent: string,
     options?: { confirmed?: boolean; fileName?: string; source?: string }
   ): { ok: boolean; message: string; report?: RestorationAuditReport } => {
     try {
-      if (userEmail && currentUserRole && currentUserRole !== 'Administrador') {
-        return {
-          ok: false,
-          message: 'Solo los usuarios con rol Administrador pueden restaurar un respaldo completo.',
-        };
-      }
-
       const previousData = dataRef.current;
       const analysis = analyzeImportDataset(backupContent, previousData, options?.fileName);
       if (!analysis.ok || !analysis.parsedData) {
@@ -200,7 +180,6 @@ export function useBackupActions({
         };
       }
 
-      // 1. Generar y guardar respaldo automático previo a la restauración con distinción local/externo
       const nowIso = new Date().toISOString();
       const backupSourceType =
         options?.source || (options?.fileName ? 'Respaldo externo (Archivo JSON)' : 'Respaldo local / Historial');
@@ -262,7 +241,7 @@ export function useBackupActions({
         origen: options?.source || analysis.metadata.source || 'Respaldo JSON',
         archivo: options?.fileName,
         hashDatos: finalHash,
-        usuario: userEmail?.trim().toLowerCase() || 'local',
+        usuario: 'Equipo local',
         resumen: {
           ventas: normalized.ventas.length,
           produccion: normalized.produccion.length,
@@ -285,7 +264,6 @@ export function useBackupActions({
         },
       };
 
-      // 2. Verificación posterior a la restauración sobre el dataset final construido
       const postVerification = verifyDatasetIntegrity(tracedData);
       if (!postVerification.valid) {
         return {
@@ -342,37 +320,34 @@ export function useBackupActions({
         `+${auditReport.resumenTotales.totalAgregados} agregados, ~${auditReport.resumenTotales.totalModificados} modificados, -${auditReport.resumenTotales.totalOmitidos} omitidos | Respaldo previo: ${safetySnapshot.id}`
       );
 
-      if (userEmail) {
-        setIsSyncing(true);
-        const normalizedUserEmail = userEmail.trim().toLowerCase();
-        replaceAllFirestoreData(tracedData, normalizedUserEmail)
-          .then(() => {
-            const now = new Date();
-            updatePendingQueue([]);
-            recordConfirmedCloudSync(now);
-            setIsFirestoreReady(true);
+      setIsSyncing(true);
+      replaceAllFirestoreData(tracedData, 'local')
+        .then(() => {
+          const now = new Date();
+          updatePendingQueue([]);
+          recordConfirmedCloudSync(now);
+          setIsFirestoreReady(true);
 
-            showToast('success', 'Respaldo verificado, importado y trazado en Firebase Firestore.');
-          })
-          .catch((err) => {
-            console.error('Error syncing imported backup to Firestore:', err);
-            setIsFirestoreReady(false);
-            setSyncStatusMessage({
-              type: 'error',
-              text: 'Respaldo restaurado únicamente en memoria local: falló la confirmación en Firebase Firestore. Usa "Subir a Firestore" o "Revertir".',
-            });
-            showToast(
-              'error',
-              'Respaldo cargado solo en local: falló la subida a Firestore. Verifica tu conexión y pulsa "Subir a Firestore".',
-              8000
-            );
-          })
-          .finally(() => setIsSyncing(false));
-      }
+          showToast('success', 'Respaldo verificado, importado y trazado en Firebase Firestore.');
+        })
+        .catch((err) => {
+          console.error('Error syncing imported backup to Firestore:', err);
+          setIsFirestoreReady(false);
+          setSyncStatusMessage({
+            type: 'error',
+            text: 'Respaldo restaurado únicamente en memoria local: falló la confirmación en Firebase Firestore. Usa "Subir a Firestore" o "Revertir".',
+          });
+          showToast(
+            'error',
+            'Respaldo cargado solo en local: falló la subida a Firestore. Verifica tu conexión y pulsa "Subir a Firestore".',
+            8000
+          );
+        })
+        .finally(() => setIsSyncing(false));
 
       return {
         ok: true,
-        message: `[1. Validación: OK] [2. Respaldo previo confirmado: ${safetySnapshot.id}] [3. Importación local: OK] [4. Sincronización Firestore: ${userEmail ? 'En curso / Sincronizado' : 'Modo local'}] [5. Confirmación final: Exitosa]`,
+        message: `[1. Validación: OK] [2. Respaldo previo confirmado: ${safetySnapshot.id}] [3. Importación local: OK] [4. Sincronización Firestore: En curso / Sincronizado] [5. Confirmación final: Exitosa]`,
         report: auditReport,
       };
     } catch (e) {
@@ -381,7 +356,6 @@ export function useBackupActions({
     }
   };
 
-  // Revertir al último respaldo automático creado antes de una restauración
   const restoreSafetyBackup = (): { ok: boolean; message: string; report?: RestorationAuditReport } => {
     const safety = getLatestSafetyBackup();
     if (!safety) {

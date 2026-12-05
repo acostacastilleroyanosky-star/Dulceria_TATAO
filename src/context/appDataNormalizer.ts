@@ -1,4 +1,4 @@
-import initialJson from '../data/datos_tatao.json';
+import { SEED_INICIAL_DATA } from '../data/seedInicial';
 import { repairDatasetIntegrity } from '../lib/dataIntegrity';
 import type {
   AlmacenItem,
@@ -12,7 +12,7 @@ export const STORAGE_KEY = 'dulceria_tatao_data_v2';
 export const NOTES_KEY = 'dulceria_tatao_reconciliation_note';
 
 export function normalizeData(raw: Partial<AppData> | null | undefined): AppData {
-  const init = initialJson as unknown as AppData;
+  const init = SEED_INICIAL_DATA;
   if (!raw || typeof raw !== 'object') {
     return normalizeData(init);
   }
@@ -138,11 +138,11 @@ export function loadInitialAppData(): AppData {
       const parsed = JSON.parse(saved);
       result = normalizeData(parsed);
     } else {
-      result = normalizeData(initialJson as unknown as AppData);
+      result = normalizeData(SEED_INICIAL_DATA);
     }
   } catch (e) {
     console.error('Error loading data from localStorage', e);
-    result = normalizeData(initialJson as unknown as AppData);
+    result = normalizeData(SEED_INICIAL_DATA);
   }
 
   try {
@@ -164,8 +164,8 @@ export function loadInitialAppData(): AppData {
   return result;
 }
 
-// Deterministic official seed source when Firestore is initially empty:
-// Always uses the verified official baseline (src/data/datos_tatao.json).
+// Deterministic official seed source when Firestore is initially empty (config/meta missing):
+// Uses minimal configuration/catalog seed (SEED_INICIAL_DATA) without historical or personal data.
 export async function gatherOfficialInitialDataset(): Promise<AppData> {
-  return normalizeData(initialJson as unknown as AppData);
+  return normalizeData(SEED_INICIAL_DATA);
 }

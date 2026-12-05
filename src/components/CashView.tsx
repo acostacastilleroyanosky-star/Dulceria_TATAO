@@ -19,12 +19,9 @@ function getShortDayName(dateStr: string): string {
 export const CashView: React.FC = () => {
   const {
     data,
-    currentUserRole,
     updateReglasReparto,
     updateCajaConfig,
   } = useApp();
-
-  const isAdmin = currentUserRole === 'Administrador';
 
   // Semanas expandidas (+)
   const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>({});
@@ -89,7 +86,6 @@ export const CashView: React.FC = () => {
 
   const handleSaveCajaConfig = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) return;
     const parsedSaldo = parseFloat(saldoInicialInput);
     if (isNaN(parsedSaldo) || parsedSaldo < 0 || !fechaInicioInput) return;
     updateCajaConfig(parsedSaldo, fechaInicioInput);
@@ -115,20 +111,18 @@ export const CashView: React.FC = () => {
     <div className="space-y-4 pb-10">
       {/* Action buttons inside view header bar */}
       <div className="flex flex-wrap justify-end gap-2">
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => {
-              setSaldoInicialInput(String(data.caja?.saldoInicial ?? 0));
-              setFechaInicioInput(data.caja?.fechaInicio || '2026-09-21');
-              setIsCajaModalOpen(true);
-            }}
-            className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md flex items-center gap-1.5 shadow-2xs transition-colors"
-          >
-            <Wallet className="w-3.5 h-3.5 text-emerald-700" />
-            <span>Editar Saldo Inicial</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            setSaldoInicialInput(String(data.caja?.saldoInicial ?? 0));
+            setFechaInicioInput(data.caja?.fechaInicio || '2026-09-21');
+            setIsCajaModalOpen(true);
+          }}
+          className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md flex items-center gap-1.5 shadow-2xs transition-colors"
+        >
+          <Wallet className="w-3.5 h-3.5 text-emerald-700" />
+          <span>Editar Saldo Inicial</span>
+        </button>
 
         <button
           type="button"
@@ -493,8 +487,8 @@ export const CashView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Editar Saldo Inicial (solo Administrador) */}
-      {isAdmin && isCajaModalOpen && (
+      {/* Modal Editar Saldo Inicial */}
+      {isCajaModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/50 backdrop-blur-xs">
           <div className="bg-white rounded-lg shadow-xl max-w-xs w-full p-4 space-y-3 animate-in fade-in duration-150">
             <div className="flex items-center justify-between border-b border-gray-100 pb-2">

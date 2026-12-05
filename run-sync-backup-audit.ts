@@ -36,7 +36,7 @@ function createMemoryStorage() {
 }
 
 function loadOfficialDataset(): AppData {
-  const raw = fs.readFileSync(path.resolve('src/data/datos_tatao.json'), 'utf8');
+  const raw = fs.readFileSync(path.resolve('tests/fixtures/datos_tatao.fixture.json'), 'utf8');
   return JSON.parse(raw) as AppData;
 }
 

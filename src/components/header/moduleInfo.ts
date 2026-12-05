@@ -56,11 +56,11 @@ export const MODULE_INFO: Record<string, { title: string; desc: string }> = {
     desc: 'Comparativa independiente de estudio frente al cálculo oficial (solo consulta)',
   },
   Ajustes: {
-    title: 'AJUSTES',
-    desc: 'Configuración general del sistema y cuentas de acceso',
+    title: 'HISTORIAL DE AUDITORÍA',
+    desc: 'Registro de operaciones, cambios y trazabilidad del sistema',
   },
   Usuarios: {
-    title: 'USUARIOS',
-    desc: 'Cuentas de Gmail autorizadas y roles de acceso',
+    title: 'HISTORIAL DE AUDITORÍA',
+    desc: 'Registro de operaciones, cambios y trazabilidad del sistema',
   },
 };

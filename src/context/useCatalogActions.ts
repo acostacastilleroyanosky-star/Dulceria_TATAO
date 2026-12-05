@@ -1,7 +1,5 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { generateUniqueId } from '../lib/dataIntegrity';
-import { isPrimaryAdminEmail, reconcileAuthorizedUsersInFirestore } from '../lib/firestoreStore';
-import type { PendingSyncOperation } from '../lib/syncQueue';
 import type {
   AlmacenItem,
   AppData,
@@ -9,24 +7,17 @@ import type {
   MetaConfig,
   Producto,
   Receta,
-  UsuarioAutorizado,
 } from '../types';
 import {
   buildDiffDetails,
   type EnqueueSyncOpFn,
   type LogAuditoriaFn,
   type ShowToastFn,
-  type UserRole,
 } from './appContextTypes';
 
 interface UseCatalogActionsParams {
   dataRef: MutableRefObject<AppData>;
   setData: Dispatch<SetStateAction<AppData>>;
-  userEmail?: string | null;
-  currentUserRole: UserRole | null;
-  setIsSyncing: Dispatch<SetStateAction<boolean>>;
-  pendingQueueRef: MutableRefObject<PendingSyncOperation[]>;
-  flushSyncQueueInternal: (forceOpIds?: Set<string>) => Promise<{ synced: number; conflicts: number; failed: number }>;
   enqueueSyncOp: EnqueueSyncOpFn;
   logAuditoria: LogAuditoriaFn;
   showToast: ShowToastFn;
@@ -35,16 +26,11 @@ interface UseCatalogActionsParams {
 export function useCatalogActions({
   dataRef,
   setData,
-  userEmail,
-  currentUserRole,
-  setIsSyncing,
-  pendingQueueRef,
-  flushSyncQueueInternal,
   enqueueSyncOp,
   logAuditoria,
   showToast,
 }: UseCatalogActionsParams) {
-  const getActorEmail = () => userEmail?.trim().toLowerCase() || 'local';
+  const getActorEmail = () => 'Equipo local';
 
   // ----------------------------------------------------
   // ALMACÉN
@@ -105,7 +91,6 @@ export function useCatalogActions({
     const todayIso = nowIso.slice(0, 10);
     let nextMovimientos = patch.movimientos ?? target.movimientos ?? [];
 
-    // Si la existencia cambia directamente desde edición y no se inyectó movimiento nuevo, registrar ajuste en Kardex
     if (
       patch.existencia !== undefined &&
       Math.abs(patch.existencia - target.existencia) > 0.0001 &&
@@ -203,12 +188,9 @@ export function useCatalogActions({
     const actor = getActorEmail();
 
     if (tipo === 'Salida' && cantidad > item.existencia + 1e-9) {
-      const canAuthorize = !userEmail || currentUserRole === 'Administrador' || currentUserRole === 'Operador';
       const cleanJustificacion = (options?.justificacion || '').trim();
-      if (!options?.allowExcessAdjustment || !cleanJustificacion || !canAuthorize) {
-        const msg = !canAuthorize
-          ? 'Tu rol no permite autorizar salidas superiores a la existencia disponible.'
-          : `Salida rechazada: intentas retirar ${cantidad} ${item.unidad} de "${item.producto}", pero solo hay ${item.existencia} ${item.unidad}. Autoriza el ajuste con justificación escrita para continuar.`;
+      if (!options?.allowExcessAdjustment || !cleanJustificacion) {
+        const msg = `Salida rechazada: intentas retirar ${cantidad} ${item.unidad} de "${item.producto}", pero solo hay ${item.existencia} ${item.unidad}. Autoriza el ajuste con justificación escrita para continuar.`;
         showToast('error', msg, 5000);
         return { ok: false, message: msg };
       }
@@ -220,7 +202,7 @@ export function useCatalogActions({
         tipo: 'Entrada' as const,
         cantidad: faltante,
         saldoResultante: cantidad,
-        concepto: `Ajuste previo autorizado (${currentUserRole || 'Operador'}): ${cleanJustificacion}`,
+        concepto: `Ajuste previo autorizado: ${cleanJustificacion}`,
         comprobante: comprobante || 'AJUSTE-AUT',
         fechaRegistro: nowIso,
         usuarioResponsable: actor,
@@ -711,157 +693,6 @@ export function useCatalogActions({
     }
   };
 
-  // ----------------------------------------------------
-  // AJUSTES: USUARIOS AUTORIZADOS (GMAIL / CUENTAS)
-  // ----------------------------------------------------
-  const addUsuarioAutorizado = (usr: Omit<UsuarioAutorizado, 'id' | 'fechaAgregado'>) => {
-    if (userEmail && currentUserRole !== 'Administrador') {
-      showToast('error', 'Solo el rol Administrador puede autorizar nuevos usuarios.');
-      return;
-    }
-    const newId = generateUniqueId('usr');
-    const newUsr: UsuarioAutorizado = {
-      ...usr,
-      email: usr.email.trim().toLowerCase(),
-      id: newId,
-      fechaAgregado: new Date().toISOString().slice(0, 10),
-    };
-    const nextList = [...(dataRef.current.usuariosAutorizados || []), newUsr];
-    setData((prev) => ({
-      ...prev,
-      usuariosAutorizados: nextList,
-    }));
-    enqueueSyncOp({
-      label: `Autorizar usuario: ${newUsr.email}`,
-      targetPaths: [`usuarios_autorizados/${newUsr.id}`],
-      payload: { kind: 'usuario_sync', action: 'upsert', usuario: newUsr, nextUsuariosList: nextList },
-    });
-
-    logAuditoria(
-      'Creación',
-      'Usuarios',
-      `Nuevo usuario autorizado: ${newUsr.email} (${newUsr.rol})`,
-      `Nombre: ${newUsr.nombre || 'N/D'}`
-    );
-  };
-
-  const updateUsuarioAutorizado = (id: string, patch: Partial<UsuarioAutorizado>) => {
-    if (userEmail && currentUserRole !== 'Administrador') {
-      showToast('error', 'Solo el rol Administrador puede modificar roles o permisos de usuarios.');
-      return;
-    }
-    const currentList = dataRef.current.usuariosAutorizados || [];
-    const target = currentList.find((u) => u.id === id);
-    if (!target) return;
-    if (
-      isPrimaryAdminEmail(target.email) &&
-      ((patch.rol && patch.rol !== 'Administrador') || patch.activo === false)
-    ) {
-      showToast('error', 'No se puede degradar ni desactivar la cuenta administradora principal.');
-      return;
-    }
-    const updatedUsr: UsuarioAutorizado = {
-      ...target,
-      ...patch,
-      email: isPrimaryAdminEmail(target.email)
-        ? target.email.trim().toLowerCase()
-        : (patch.email ?? target.email).trim().toLowerCase(),
-    };
-    const nextList = currentList.map((u) => (u.id === id ? updatedUsr : u));
-    setData((prev) => ({
-      ...prev,
-      usuariosAutorizados: nextList,
-    }));
-    enqueueSyncOp({
-      label: `Actualizar usuario: ${updatedUsr.email}`,
-      targetPaths: [`usuarios_autorizados/${updatedUsr.id}`],
-      checkConflictPaths: [`usuarios_autorizados/${updatedUsr.id}`],
-      payload: { kind: 'usuario_sync', action: 'upsert', usuario: updatedUsr, nextUsuariosList: nextList },
-    });
-
-    const diffStr = buildDiffDetails([
-      ['Nombre', target.nombre || '', updatedUsr.nombre || ''],
-      ['Rol', target.rol, updatedUsr.rol],
-      ['Estado', target.activo ? 'Activo' : 'Inactivo', updatedUsr.activo ? 'Activo' : 'Inactivo'],
-      ['Email', target.email, updatedUsr.email],
-    ]);
-
-    logAuditoria(
-      target.rol !== updatedUsr.rol ? 'Cambio de Rol' : 'Modificación',
-      'Usuarios',
-      `Usuario modificado: ${updatedUsr.email} (${updatedUsr.rol})`,
-      diffStr || `Estado: ${updatedUsr.activo ? 'Activo' : 'Inactivo'}`
-    );
-  };
-
-  const deleteUsuarioAutorizado = (id: string) => {
-    if (userEmail && currentUserRole !== 'Administrador') {
-      showToast('error', 'Solo el rol Administrador puede revocar usuarios.');
-      return;
-    }
-    const currentList = dataRef.current.usuariosAutorizados || [];
-    const target = currentList.find((u) => u.id === id);
-    if (!target) return;
-    if (isPrimaryAdminEmail(target.email)) {
-      showToast('error', 'No se puede eliminar la cuenta principal de administración del sistema.');
-      return;
-    }
-    const nextList = currentList.filter((u) => u.id !== id);
-    setData((prev) => ({
-      ...prev,
-      usuariosAutorizados: nextList,
-    }));
-    enqueueSyncOp({
-      label: `Revocar usuario: ${target.email}`,
-      targetPaths: [`usuarios_autorizados/${target.id}`],
-      checkConflictPaths: [`usuarios_autorizados/${target.id}`],
-      payload: { kind: 'usuario_sync', action: 'delete', usuario: target, nextUsuariosList: nextList },
-    });
-
-    logAuditoria(
-      'Eliminación',
-      'Usuarios',
-      `Acceso revocado para usuario: ${target.email} (${target.rol})`,
-      `ID: ${target.id}`
-    );
-  };
-
-  const syncUsersPermissions = async (): Promise<{ ok: boolean; message: string }> => {
-    if (!userEmail) {
-      return { ok: false, message: 'Debes iniciar sesión con Google para sincronizar permisos.' };
-    }
-    if (currentUserRole !== 'Administrador') {
-      return { ok: false, message: 'Solo el rol Administrador puede sincronizar permisos.' };
-    }
-    setIsSyncing(true);
-    try {
-      if (pendingQueueRef.current.some((op) => op.payload.kind === 'usuario_sync')) {
-        await flushSyncQueueInternal();
-      }
-      const res = await reconcileAuthorizedUsersInFirestore(
-        dataRef.current.usuariosAutorizados || [],
-        userEmail.trim().toLowerCase()
-      );
-      if (res.failedPaths.length > 0) {
-        const msg = `Permisos de acceso actualizados, pero ${res.failedPaths.length} documento(s) antiguos no pudieron actualizar allowedEmails.`;
-        showToast('info', msg, 6000);
-        return { ok: true, message: msg };
-      }
-      const msg =
-        res.syncedUsersCount > 0 || res.propagatedDocsCount > 0
-          ? `Permisos sincronizados en Firestore (${res.syncedUsersCount} rol(es) reparado(s), ${res.propagatedDocsCount} documento(s) actualizado(s)).`
-          : 'Todos los usuarios autorizados y permisos ya estaban correctamente sincronizados en Firestore.';
-      showToast('success', msg, 5500);
-      return { ok: true, message: msg };
-    } catch (err: any) {
-      const msg = `Error sincronizando permisos en Firestore: ${err?.message || 'Error desconocido'}`;
-      showToast('error', msg, 6500);
-      return { ok: false, message: msg };
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
   return {
     addAlmacenItem,
     updateAlmacenItem,
@@ -879,9 +710,5 @@ export function useCatalogActions({
     addReceta,
     updateReceta,
     deleteReceta,
-    addUsuarioAutorizado,
-    updateUsuarioAutorizado,
-    deleteUsuarioAutorizado,
-    syncUsersPermissions,
   };
 }

@@ -9,7 +9,6 @@ interface WarehouseMovementModalProps {
   onClose: () => void;
   item: AlmacenItem | null;
   tipo: 'Entrada' | 'Salida';
-  currentUserRole?: string | null;
   onConfirm: (
     cant: number,
     concepto: string,
@@ -24,7 +23,6 @@ export const WarehouseMovementModal: React.FC<WarehouseMovementModalProps> = ({
   onClose,
   item,
   tipo,
-  currentUserRole,
   onConfirm,
 }) => {
   const [movSubtipo, setMovSubtipo] = useState<string>('Compra');
@@ -53,8 +51,6 @@ export const WarehouseMovementModal: React.FC<WarehouseMovementModalProps> = ({
   const parsedMovCant = parseFloat(movCantidad);
   const exceedsStock =
     tipo === 'Salida' && !isNaN(parsedMovCant) && parsedMovCant > item.existencia + 1e-9;
-  const canAuthorizeExcess =
-    !currentUserRole || currentUserRole === 'Administrador' || currentUserRole === 'Operador';
 
   const subtypeOptions =
     tipo === 'Entrada'
@@ -183,45 +179,37 @@ export const WarehouseMovementModal: React.FC<WarehouseMovementModalProps> = ({
                 </div>
               </div>
 
-              {canAuthorizeExcess ? (
-                <>
-                  <label className="flex items-start gap-1.5 cursor-pointer font-semibold text-rose-950 pt-1">
-                    <input
-                      type="checkbox"
-                      checked={movAllowExcess}
-                      onChange={(e) => {
-                        setMovAllowExcess(e.target.checked);
-                        setMovError('');
-                      }}
-                      className="mt-0.5 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
-                    />
-                    <span>
-                      Autorizar regularización de faltante para completar salida (deja saldo en 0)
-                    </span>
+              <label className="flex items-start gap-1.5 cursor-pointer font-semibold text-rose-950 pt-1">
+                <input
+                  type="checkbox"
+                  checked={movAllowExcess}
+                  onChange={(e) => {
+                    setMovAllowExcess(e.target.checked);
+                    setMovError('');
+                  }}
+                  className="mt-0.5 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+                />
+                <span>
+                  Autorizar regularización de faltante para completar salida (deja saldo en 0)
+                </span>
+              </label>
+              {movAllowExcess && (
+                <div>
+                  <label className="font-semibold block mb-1 text-rose-950">
+                    Justificación obligatoria:
                   </label>
-                  {movAllowExcess && (
-                    <div>
-                      <label className="font-semibold block mb-1 text-rose-950">
-                        Justificación obligatoria:
-                      </label>
-                      <textarea
-                        rows={2}
-                        required
-                        value={movJustificacion}
-                        onChange={(e) => {
-                          setMovJustificacion(e.target.value);
-                          setMovError('');
-                        }}
-                        placeholder="Explique el motivo del faltante o ajuste..."
-                        className="w-full p-1.5 text-xs border border-rose-300 rounded bg-white text-gray-900 focus:ring-1 focus:ring-rose-500"
-                      />
-                    </div>
-                  )}
-                </>
-              ) : (
-                <p className="text-[10px] font-semibold text-rose-800">
-                  Solo Administrador u Operador puede autorizar regularizaciones de faltante.
-                </p>
+                  <textarea
+                    rows={2}
+                    required
+                    value={movJustificacion}
+                    onChange={(e) => {
+                      setMovJustificacion(e.target.value);
+                      setMovError('');
+                    }}
+                    placeholder="Explique el motivo del faltante o ajuste..."
+                    className="w-full p-1.5 text-xs border border-rose-300 rounded bg-white text-gray-900 focus:ring-1 focus:ring-rose-500"
+                  />
+                </div>
               )}
             </div>
           )}
@@ -280,7 +268,7 @@ export const WarehouseMovementModal: React.FC<WarehouseMovementModalProps> = ({
               type="submit"
               disabled={
                 exceedsStock &&
-                (!canAuthorizeExcess || !movAllowExcess || !movJustificacion.trim())
+                (!movAllowExcess || !movJustificacion.trim())
               }
               className={`px-4 py-1.5 font-semibold text-white rounded transition-colors disabled:opacity-45 cursor-pointer ${
                 tipo === 'Entrada'

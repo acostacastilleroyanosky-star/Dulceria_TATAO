@@ -20,10 +20,8 @@ interface AuditHistoryTabProps {
 
 const ACTION_FILTERS = [
   'Todos',
-  'Acceso / Login',
   'Creación',
   'Modificación',
-  'Cambio de Rol',
   'Anulación',
   'Eliminación',
 ] as const;
@@ -60,7 +58,7 @@ export const AuditHistoryTab: React.FC<AuditHistoryTabProps> = ({
             <Search className="w-4 h-4 absolute left-3 top-3 text-stone-400" />
             <input
               type="text"
-              placeholder="Buscar en historial (usuario, módulo, detalle...)"
+              placeholder="Buscar en historial (responsable, módulo, detalle...)"
               value={auditSearch}
               onChange={(e) => onAuditSearchChange(e.target.value)}
               className="w-full pl-9 pr-4 py-2 border border-stone-300 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
@@ -141,8 +139,7 @@ export const AuditHistoryTab: React.FC<AuditHistoryTabProps> = ({
             <thead className="bg-stone-50 border-b border-stone-200 text-xs font-semibold text-stone-500 uppercase tracking-wider">
               <tr>
                 <th className="py-3 px-4">Fecha y Hora</th>
-                <th className="py-3 px-4">Usuario Responsable</th>
-                <th className="py-3 px-4">Rol</th>
+                <th className="py-3 px-4">Responsable</th>
                 <th className="py-3 px-4">Acción</th>
                 <th className="py-3 px-4">Módulo</th>
                 <th className="py-3 px-4">Descripción y Detalles</th>
@@ -151,8 +148,8 @@ export const AuditHistoryTab: React.FC<AuditHistoryTabProps> = ({
             <tbody className="divide-y divide-stone-100">
               {filteredAudit.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-stone-500 text-sm">
-                    No hay registros en el historial de accesos y modificaciones.
+                  <td colSpan={5} className="py-8 text-center text-stone-500 text-sm">
+                    No hay registros en el historial de operaciones y modificaciones.
                   </td>
                 </tr>
               ) : (
@@ -165,14 +162,10 @@ export const AuditHistoryTab: React.FC<AuditHistoryTabProps> = ({
                     : 'N/D';
 
                   const accionBg =
-                    item.accion === 'Acceso / Login'
-                      ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
-                      : item.accion === 'Creación'
+                    item.accion === 'Creación'
                       ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
                       : item.accion === 'Modificación'
                       ? 'bg-blue-100 text-blue-800 border-blue-200'
-                      : item.accion === 'Cambio de Rol'
-                      ? 'bg-purple-100 text-purple-800 border-purple-200'
                       : item.accion === 'Anulación'
                       ? 'bg-amber-100 text-amber-800 border-amber-200'
                       : 'bg-rose-100 text-rose-800 border-rose-200';
@@ -187,16 +180,9 @@ export const AuditHistoryTab: React.FC<AuditHistoryTabProps> = ({
                       </td>
 
                       <td className="py-3 px-4">
-                        <div>
-                          <p className="font-semibold text-stone-900 text-xs">{item.nombreUsuario}</p>
-                          <p className="font-mono text-[11px] text-stone-500">{item.usuarioEmail}</p>
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-4">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 text-stone-700 border border-stone-200">
-                          {item.rol}
-                        </span>
+                        <p className="font-semibold text-stone-900 text-xs">
+                          {item.nombreUsuario || 'Equipo local'}
+                        </p>
                       </td>
 
                       <td className="py-3 px-4">

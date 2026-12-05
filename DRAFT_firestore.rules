@@ -20,54 +20,6 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn()
-        && request.auth.token.email_verified == true
-        && request.auth.token.email is string
-        && request.auth.token.email.size() <= 150;
-    }
-
-    function authEmail() {
-      return request.auth.token.email.lower();
-    }
-
-    function authEmailKey() {
-      return request.auth.token.email.lower().replace('[^a-z0-9_-]', '_');
-    }
-
-    // Bootstrapped Primary Admin (zero DB reads)
-    function isPrimaryAdmin() {
-      return isVerifiedUser() && authEmail() == 'acostacastilleroyanosky@gmail.com';
-    }
-
-    function hasActiveRoleDoc() {
-      return exists(/databases/$(database)/documents/email_roles/$(authEmailKey()))
-        && get(/databases/$(database)/documents/email_roles/$(authEmailKey())).data.activo == true;
-    }
-
-    function currentRole() {
-      return get(/databases/$(database)/documents/email_roles/$(authEmailKey())).data.rol;
-    }
-
-    function isAdmin() {
-      return isPrimaryAdmin()
-        || (isVerifiedUser() && hasActiveRoleDoc() && currentRole() == 'Administrador');
-    }
-
-    function isOperator() {
-      return isAdmin()
-        || (isVerifiedUser() && hasActiveRoleDoc() && currentRole() == 'Operador');
-    }
-
-    function isActiveMember() {
-      return isPrimaryAdmin()
-        || (isVerifiedUser() && hasActiveRoleDoc() && currentRole() in ['Administrador', 'Operador', 'Lector']);
-    }
-
     function isValidAllowedEmails(emails) {
       return emails is list
         && emails.size() >= 1
@@ -75,6 +27,12 @@ service cloud.firestore {
         && emails[0] is string
         && emails[0].size() >= 3
         && emails[0].size() <= 150;
+    }
+
+    function isOptionalAllowedEmails(data) {
+      return !('allowedEmails' in data)
+        || data.allowedEmails == null
+        || isValidAllowedEmails(data.allowedEmails);
     }
 
     function isOptionalStr(data, key, maxLen) {
@@ -110,47 +68,9 @@ service cloud.firestore {
         && isOptionalStr(data, 'motivoAnulacion', 300);
     }
 
-    function canListWorkspaceDoc() {
-      return isVerifiedUser()
-        && (isPrimaryAdmin() || (authEmail() in existing().allowedEmails));
-    }
-
-    function canGetWorkspaceDoc() {
-      return isPrimaryAdmin()
-        || (isActiveMember() && (authEmail() in existing().allowedEmails));
-    }
-
     // 3. Entity Validation Blueprints
-    function isValidEmailRole(data) {
-      return data.keys().hasAll(['rol', 'activo', 'updatedAt'])
-        && data.keys().hasOnly(['rol', 'activo', 'updatedAt'])
-        && data.rol is string
-        && data.rol.size() <= 20
-        && data.rol in ['Administrador', 'Operador', 'Lector']
-        && data.activo is bool
-        && data.updatedAt == request.time;
-    }
-
-    function isValidUsuarioAutorizado(data, docId) {
-      return data.keys().hasAll(['id', 'email', 'rol', 'fechaAgregado', 'activo', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'email', 'nombre', 'rol', 'fechaAgregado', 'activo', 'updatedAt'])
-        && data.id == docId
-        && isValidId(data.id)
-        && data.email is string
-        && data.email.size() >= 3
-        && data.email.size() <= 150
-        && isOptionalStr(data, 'nombre', 120)
-        && data.rol is string
-        && data.rol.size() <= 20
-        && data.rol in ['Administrador', 'Operador', 'Lector']
-        && data.fechaAgregado is string
-        && data.fechaAgregado.size() <= 30
-        && data.activo is bool
-        && data.updatedAt == request.time;
-    }
-
     function isValidConfigMeta(data) {
-      return data.keys().hasAll(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'updatedAt'])
         && data.keys().hasOnly(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'datosVersion', 'ultimaActualizacion', 'fuenteOficial', 'historialImportaciones', 'allowedEmails', 'updatedAt', 'updatedBy'])
         && data.siguienteVale is number
         && data.siguienteVale >= 1
@@ -175,24 +95,24 @@ service cloud.firestore {
         && isOptionalStr(data, 'ultimaActualizacion', 40)
         && isOptionalStr(data, 'fuenteOficial', 120)
         && (!('historialImportaciones' in data) || data.historialImportaciones == null || (data.historialImportaciones is list && data.historialImportaciones.size() <= 25 && (data.historialImportaciones.size() == 0 || data.historialImportaciones[0] is map)))
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && isOptionalStr(data, 'updatedBy', 150)
         && data.updatedAt == request.time;
     }
 
     function isValidConfigCaja(data) {
-      return data.keys().hasAll(['saldoInicial', 'fechaInicio', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['saldoInicial', 'fechaInicio', 'updatedAt'])
         && data.keys().hasOnly(['saldoInicial', 'fechaInicio', 'allowedEmails', 'updatedAt', 'updatedBy'])
         && data.saldoInicial is number
         && data.fechaInicio is string
         && data.fechaInicio.size() <= 20
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && isOptionalStr(data, 'updatedBy', 150)
         && data.updatedAt == request.time;
     }
 
     function isValidReparto(data, docId) {
-      return data.keys().hasAll(['id', 'desde', 'hasta', 'ganancia', 'administrador', 'tatao', 'carlos', 'estado', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'desde', 'hasta', 'ganancia', 'administrador', 'tatao', 'carlos', 'estado', 'updatedAt'])
         && data.keys().hasOnly(['id', 'desde', 'hasta', 'ganancia', 'administrador', 'tatao', 'carlos', 'fechaPago', 'estado', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -207,12 +127,12 @@ service cloud.firestore {
         && data.estado in ['Pagado', 'Pendiente']
         && isOptionalStr(data, 'formaPago', 30)
         && isValidAuditMetadata(data)
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
     function isValidCliente(data, docId) {
-      return data.keys().hasAll(['id', 'nombre', 'telefono', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'nombre', 'telefono', 'updatedAt'])
         && data.keys().hasOnly(['id', 'nombre', 'telefono', 'email', 'ci', 'direccion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -221,12 +141,12 @@ service cloud.firestore {
         && isOptionalStr(data, 'email', 150)
         && isOptionalStr(data, 'ci', 50)
         && isOptionalStr(data, 'direccion', 300)
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
     function isValidProducto(data, docId) {
-      return data.keys().hasAll(['id', 'nombre', 'precioVigente', 'historicoPrecios', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'nombre', 'precioVigente', 'historicoPrecios', 'updatedAt'])
         && data.keys().hasOnly(['id', 'nombre', 'costoUnitario', 'precioVigente', 'historicoPrecios', 'activo', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -236,12 +156,12 @@ service cloud.firestore {
         && data.historicoPrecios is list && data.historicoPrecios.size() <= 100
         && (data.historicoPrecios.size() == 0 || data.historicoPrecios[0] is map)
         && isOptionalBool(data, 'activo')
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
     function isValidProduccion(data, docId) {
-      return data.keys().hasAll(['id', 'fecha', 'producto', 'cantidad', 'merma', 'costo', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'fecha', 'producto', 'cantidad', 'merma', 'costo', 'updatedAt'])
         && data.keys().hasOnly(['id', 'fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -252,12 +172,12 @@ service cloud.firestore {
         && data.costo is number && data.costo >= 0
         && isOptionalStr(data, 'formaPago', 30)
         && isValidAuditMetadata(data)
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
     function isValidVenta(data, docId) {
-      return data.keys().hasAll(['id', 'vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'updatedAt'])
         && data.keys().hasOnly(['id', 'vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -269,12 +189,12 @@ service cloud.firestore {
         && isOptionalStr(data, 'formaPago', 30)
         && isOptionalStr(data, 'nota', 500)
         && isValidAuditMetadata(data)
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
     function isValidGasto(data, docId) {
-      return data.keys().hasAll(['id', 'fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'updatedAt'])
         && data.keys().hasOnly(['id', 'fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -288,12 +208,12 @@ service cloud.firestore {
         && isOptionalStr(data, 'repartoId', 128)
         && isOptionalStr(data, 'generadoPor', 30)
         && isValidAuditMetadata(data)
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
     function isValidAlmacen(data, docId) {
-      return data.keys().hasAll(['id', 'codigo', 'producto', 'unidad', 'existencia', 'precio', 'fechaConteo', 'movimientos', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'codigo', 'producto', 'unidad', 'existencia', 'precio', 'fechaConteo', 'movimientos', 'updatedAt'])
         && data.keys().hasOnly(['id', 'codigo', 'producto', 'marca', 'presentacion', 'unidad', 'existencia', 'precio', 'contenidoTotal', 'fechaConteo', 'stockMinimo', 'movimientos', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -309,12 +229,12 @@ service cloud.firestore {
         && isOptionalNum(data, 'stockMinimo')
         && data.movimientos is list && data.movimientos.size() <= 500
         && (data.movimientos.size() == 0 || data.movimientos[0] is map)
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
     function isValidFactura(data, docId) {
-      return data.keys().hasAll(['id', 'numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'updatedAt'])
         && data.keys().hasOnly(['id', 'numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -335,12 +255,12 @@ service cloud.firestore {
         && isOptionalStr(data, 'formaPago', 30)
         && isOptionalStr(data, 'observaciones', 500)
         && isValidAuditMetadata(data)
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
     function isValidJustificacion(data, docId) {
-      return data.keys().hasAll(['id', 'fecha', 'nota', 'fechaRegistro', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'fecha', 'nota', 'fechaRegistro', 'updatedAt'])
         && data.keys().hasOnly(['id', 'fecha', 'producto', 'nota', 'fechaRegistro', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -348,12 +268,12 @@ service cloud.firestore {
         && isOptionalStr(data, 'producto', 120)
         && data.nota is string && data.nota.size() <= 1000
         && data.fechaRegistro is string && data.fechaRegistro.size() <= 40
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
     function isValidReceta(data, docId) {
-      return data.keys().hasAll(['id', 'nombre', 'ingredientes', 'costoTotal', 'allowedEmails', 'updatedAt'])
+      return data.keys().hasAll(['id', 'nombre', 'ingredientes', 'costoTotal', 'updatedAt'])
         && data.keys().hasOnly(['id', 'nombre', 'ingredientes', 'costoIngredientes', 'unidadesRinde', 'porcentajeAdicionalCostos', 'porcentajeBeneficioEsperado', 'costoTotal', 'costoUnitario', 'precioSugeridoUnitario', 'fechaCreacion', 'observaciones', 'notas', 'allowedEmails', 'updatedAt'])
         && data.id == docId
         && isValidId(data.id)
@@ -370,186 +290,138 @@ service cloud.firestore {
         && isOptionalStr(data, 'fechaCreacion', 40)
         && isOptionalStr(data, 'observaciones', 1000)
         && isOptionalStr(data, 'notas', 1000)
-        && isValidAllowedEmails(data.allowedEmails)
+        && isOptionalAllowedEmails(data)
         && data.updatedAt == request.time;
     }
 
-    // 4. Collection Rules
+    // 4. Collection Rules (Open workspace access with schema integrity; legacy auth/PII tables locked)
     match /test/{docId} {
-      allow get: if isVerifiedUser() && docId == 'connection';
+      allow get: if docId == 'connection';
     }
 
-    // PII-free email role lookup (admin writes, user can read only own role key; primary admin protected)
     match /email_roles/{emailKey} {
-      allow get: if isVerifiedUser() && isValidId(emailKey) && (isAdmin() || emailKey == authEmailKey());
-      allow list: if isPrimaryAdmin();
-      allow create: if isAdmin() && isValidId(emailKey) && isValidEmailRole(incoming())
-        && (emailKey != 'acostacastilleroyanosky_gmail_com' || isPrimaryAdmin());
-      allow update: if isAdmin() && isValidId(emailKey) && isValidEmailRole(incoming())
-        && (emailKey != 'acostacastilleroyanosky_gmail_com' || (isPrimaryAdmin() && incoming().rol == 'Administrador' && incoming().activo == true))
-        && incoming().diff(existing()).affectedKeys().hasOnly(['rol', 'activo', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(emailKey)
-        && emailKey != 'acostacastilleroyanosky_gmail_com';
+      allow read, write: if false;
     }
 
-    // Admin-only authorized users directory (contains email PII; primary admin protected)
     match /usuarios_autorizados/{usuarioId} {
-      allow get: if isAdmin() && isValidId(usuarioId);
-      allow list: if isPrimaryAdmin();
-      allow create: if isAdmin() && isValidId(usuarioId) && isValidUsuarioAutorizado(incoming(), usuarioId)
-        && (incoming().email.lower() != 'acostacastilleroyanosky@gmail.com' || isPrimaryAdmin());
-      allow update: if isAdmin() && isValidId(usuarioId) && isValidUsuarioAutorizado(incoming(), usuarioId)
-        && incoming().id == existing().id
-        && (existing().email.lower() != 'acostacastilleroyanosky@gmail.com' || (isPrimaryAdmin() && incoming().email.lower() == 'acostacastilleroyanosky@gmail.com' && incoming().rol == 'Administrador' && incoming().activo == true))
-        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nombre', 'rol', 'fechaAgregado', 'activo', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(usuarioId)
-        && existing().email.lower() != 'acostacastilleroyanosky@gmail.com';
+      allow read, write: if false;
     }
 
     // Global Config: meta & caja
     match /config/meta {
-      allow get: if isActiveMember();
-      allow create: if isAdmin() && isValidConfigMeta(incoming());
-      allow update: if isValidConfigMeta(incoming()) && (
-        (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'datosVersion', 'ultimaActualizacion', 'fuenteOficial', 'historialImportaciones', 'allowedEmails', 'updatedAt', 'updatedBy']))
-        || (isOperator() && incoming().diff(existing()).affectedKeys().hasOnly(['siguienteVale', 'updatedAt', 'updatedBy']))
-      );
+      allow get: if request.time != null;
+      allow create: if isValidConfigMeta(incoming());
+      allow update: if isValidConfigMeta(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['siguienteVale', 'periodo', 'pagoPorDulceTrabajador', 'gananciaPorUnidad', 'reparto', 'datosVersion', 'ultimaActualizacion', 'fuenteOficial', 'historialImportaciones', 'allowedEmails', 'updatedAt', 'updatedBy']);
       allow delete: if false;
     }
 
     match /config/caja {
-      allow get: if isActiveMember();
-      allow create: if isAdmin() && isValidConfigCaja(incoming());
-      allow update: if isAdmin() && isValidConfigCaja(incoming())
+      allow get: if request.time != null;
+      allow create: if isValidConfigCaja(incoming());
+      allow update: if isValidConfigCaja(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['saldoInicial', 'fechaInicio', 'allowedEmails', 'updatedAt', 'updatedBy']);
       allow delete: if false;
     }
 
     match /repartos/{repartoId} {
-      allow get: if isValidId(repartoId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isAdmin() && isValidId(repartoId) && isValidReparto(incoming(), repartoId);
-      allow update: if isAdmin() && isValidId(repartoId) && isValidReparto(incoming(), repartoId)
+      allow get: if isValidId(repartoId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(repartoId) && isValidReparto(incoming(), repartoId);
+      allow update: if isValidId(repartoId) && isValidReparto(incoming(), repartoId)
         && incoming().id == existing().id
         && incoming().diff(existing()).affectedKeys().hasOnly(['desde', 'hasta', 'ganancia', 'administrador', 'tatao', 'carlos', 'fechaPago', 'estado', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(repartoId);
+      allow delete: if isValidId(repartoId);
     }
 
     match /clientes/{clienteId} {
-      allow get: if isValidId(clienteId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isOperator() && isValidId(clienteId) && isValidCliente(incoming(), clienteId);
-      allow update: if isOperator() && isValidId(clienteId) && isValidCliente(incoming(), clienteId)
+      allow get: if isValidId(clienteId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(clienteId) && isValidCliente(incoming(), clienteId);
+      allow update: if isValidId(clienteId) && isValidCliente(incoming(), clienteId)
         && incoming().id == existing().id
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'telefono', 'email', 'ci', 'direccion', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'telefono', 'email', 'ci', 'direccion', 'updatedAt']))
-        );
-      allow delete: if isAdmin() && isValidId(clienteId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'telefono', 'email', 'ci', 'direccion', 'allowedEmails', 'updatedAt']);
+      allow delete: if isValidId(clienteId);
     }
 
     match /productos/{productoId} {
-      allow get: if isValidId(productoId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isOperator() && isValidId(productoId) && isValidProducto(incoming(), productoId);
-      allow update: if isOperator() && isValidId(productoId) && isValidProducto(incoming(), productoId)
+      allow get: if isValidId(productoId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(productoId) && isValidProducto(incoming(), productoId);
+      allow update: if isValidId(productoId) && isValidProducto(incoming(), productoId)
         && incoming().id == existing().id
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'costoUnitario', 'precioVigente', 'historicoPrecios', 'activo', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'costoUnitario', 'precioVigente', 'historicoPrecios', 'activo', 'updatedAt']))
-        );
-      allow delete: if isAdmin() && isValidId(productoId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'costoUnitario', 'precioVigente', 'historicoPrecios', 'activo', 'allowedEmails', 'updatedAt']);
+      allow delete: if isValidId(productoId);
     }
 
     match /produccion/{loteId} {
-      allow get: if isValidId(loteId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isOperator() && isValidId(loteId) && isValidProduccion(incoming(), loteId);
-      allow update: if isOperator() && isValidId(loteId) && isValidProduccion(incoming(), loteId)
+      allow get: if isValidId(loteId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(loteId) && isValidProduccion(incoming(), loteId);
+      allow update: if isValidId(loteId) && isValidProduccion(incoming(), loteId)
         && incoming().id == existing().id
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
-        );
-      allow delete: if isAdmin() && isValidId(loteId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'cantidad', 'merma', 'costo', 'formaPago', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']);
+      allow delete: if isValidId(loteId);
     }
 
     match /ventas/{ventaId} {
-      allow get: if isValidId(ventaId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isOperator() && isValidId(ventaId) && isValidVenta(incoming(), ventaId);
-      allow update: if isOperator() && isValidId(ventaId) && isValidVenta(incoming(), ventaId)
+      allow get: if isValidId(ventaId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(ventaId) && isValidVenta(incoming(), ventaId);
+      allow update: if isValidId(ventaId) && isValidVenta(incoming(), ventaId)
         && incoming().id == existing().id
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
-        );
-      allow delete: if isAdmin() && isValidId(ventaId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['vale', 'fecha', 'cliente', 'lineas', 'importeTotal', 'formaPago', 'nota', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']);
+      allow delete: if isValidId(ventaId);
     }
 
     match /gastos/{gastoId} {
-      allow get: if isValidId(gastoId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isOperator() && isValidId(gastoId) && isValidGasto(incoming(), gastoId);
-      allow update: if isOperator() && isValidId(gastoId) && isValidGasto(incoming(), gastoId)
+      allow get: if isValidId(gastoId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(gastoId) && isValidGasto(incoming(), gastoId);
+      allow update: if isValidId(gastoId) && isValidGasto(incoming(), gastoId)
         && incoming().id == existing().id
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
-        );
-      allow delete: if isAdmin() && isValidId(gastoId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'categoria', 'concepto', 'importe', 'formaPago', 'tipoSalario', 'loteId', 'repartoId', 'generadoPor', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']);
+      allow delete: if isValidId(gastoId);
     }
 
     match /almacen/{itemId} {
-      allow get: if isValidId(itemId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isOperator() && isValidId(itemId) && isValidAlmacen(incoming(), itemId);
-      allow update: if isOperator() && isValidId(itemId) && isValidAlmacen(incoming(), itemId)
+      allow get: if isValidId(itemId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(itemId) && isValidAlmacen(incoming(), itemId);
+      allow update: if isValidId(itemId) && isValidAlmacen(incoming(), itemId)
         && incoming().id == existing().id
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'producto', 'marca', 'presentacion', 'unidad', 'existencia', 'precio', 'contenidoTotal', 'fechaConteo', 'stockMinimo', 'movimientos', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'producto', 'marca', 'presentacion', 'unidad', 'existencia', 'precio', 'contenidoTotal', 'fechaConteo', 'stockMinimo', 'movimientos', 'updatedAt']))
-        );
-      allow delete: if isAdmin() && isValidId(itemId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['codigo', 'producto', 'marca', 'presentacion', 'unidad', 'existencia', 'precio', 'contenidoTotal', 'fechaConteo', 'stockMinimo', 'movimientos', 'allowedEmails', 'updatedAt']);
+      allow delete: if isValidId(itemId);
     }
 
     match /facturas/{facturaId} {
-      allow get: if isValidId(facturaId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isOperator() && isValidId(facturaId) && isValidFactura(incoming(), facturaId);
-      allow update: if isOperator() && isValidId(facturaId) && isValidFactura(incoming(), facturaId)
+      allow get: if isValidId(facturaId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(facturaId) && isValidFactura(incoming(), facturaId);
+      allow update: if isValidId(facturaId) && isValidFactura(incoming(), facturaId)
         && incoming().id == existing().id
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'updatedAt']))
-        );
-      allow delete: if isAdmin() && isValidId(facturaId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['numero', 'cliente', 'telefono', 'ci', 'direccion', 'fecha', 'periodoVales', 'valesIncluidos', 'valesDetalle', 'productosConsolidados', 'importeTotal', 'formaPago', 'observaciones', 'fechaRegistro', 'usuarioResponsable', 'tipoOperacion', 'referenciaDocumental', 'estadoRegistro', 'origenTipo', 'origenId', 'modificadoPor', 'fechaModificacion', 'anuladoPor', 'fechaAnulacion', 'motivoAnulacion', 'allowedEmails', 'updatedAt']);
+      allow delete: if isValidId(facturaId);
     }
 
     match /justificaciones/{justificacionId} {
-      allow get: if isValidId(justificacionId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isOperator() && isValidId(justificacionId) && isValidJustificacion(incoming(), justificacionId);
-      allow update: if isOperator() && isValidId(justificacionId) && isValidJustificacion(incoming(), justificacionId)
+      allow get: if isValidId(justificacionId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(justificacionId) && isValidJustificacion(incoming(), justificacionId);
+      allow update: if isValidId(justificacionId) && isValidJustificacion(incoming(), justificacionId)
         && incoming().id == existing().id
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'nota', 'fechaRegistro', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'nota', 'fechaRegistro', 'updatedAt']))
-        );
-      allow delete: if isAdmin() && isValidId(justificacionId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'producto', 'nota', 'fechaRegistro', 'allowedEmails', 'updatedAt']);
+      allow delete: if isValidId(justificacionId);
     }
 
     match /recetas/{recetaId} {
-      allow get: if isValidId(recetaId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
-      allow create: if isOperator() && isValidId(recetaId) && isValidReceta(incoming(), recetaId);
-      allow update: if isOperator() && isValidId(recetaId) && isValidReceta(incoming(), recetaId)
+      allow get: if isValidId(recetaId);
+      allow list: if request.query.limit == null || request.query.limit <= 10000;
+      allow create: if isValidId(recetaId) && isValidReceta(incoming(), recetaId);
+      allow update: if isValidId(recetaId) && isValidReceta(incoming(), recetaId)
         && incoming().id == existing().id
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'ingredientes', 'costoIngredientes', 'unidadesRinde', 'porcentajeAdicionalCostos', 'porcentajeBeneficioEsperado', 'costoTotal', 'costoUnitario', 'precioSugeridoUnitario', 'fechaCreacion', 'observaciones', 'notas', 'allowedEmails', 'updatedAt']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'ingredientes', 'costoIngredientes', 'unidadesRinde', 'porcentajeAdicionalCostos', 'porcentajeBeneficioEsperado', 'costoTotal', 'costoUnitario', 'precioSugeridoUnitario', 'fechaCreacion', 'observaciones', 'notas', 'updatedAt']))
-        );
-      allow delete: if isAdmin() && isValidId(recetaId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'ingredientes', 'costoIngredientes', 'unidadesRinde', 'porcentajeAdicionalCostos', 'porcentajeBeneficioEsperado', 'costoTotal', 'costoUnitario', 'precioSugeridoUnitario', 'fechaCreacion', 'observaciones', 'notas', 'allowedEmails', 'updatedAt']);
+      allow delete: if isValidId(recetaId);
     }
   }
 }

@@ -183,23 +183,23 @@ function testIdsAndJsonIntegrity() {
   console.log('✅ Prueba F6: Generación de 2,000 IDs únicos sin colisiones y conformes a Firestore.');
 
   // F7. Valid official JSON import & integrity
-  const officialPath = path.resolve(__dirname, 'src/data/datos_tatao.json');
+  const officialPath = path.resolve(__dirname, 'tests/fixtures/datos_tatao.fixture.json');
   const officialRaw = fs.readFileSync(officialPath, 'utf8');
   const officialData = JSON.parse(officialRaw) as AppData;
   const officialIntegrity = verifyDatasetIntegrity(officialData);
   assert.equal(
     officialIntegrity.valid,
     true,
-    `datos_tatao.json debe ser íntegro. Errores: ${officialIntegrity.errors.join(' | ')}`
+    `datos_tatao.fixture.json debe ser íntegro. Errores: ${officialIntegrity.errors.join(' | ')}`
   );
 
-  const officialImportAnalysis = analyzeImportDataset(officialRaw, officialData, 'datos_tatao.json');
+  const officialImportAnalysis = analyzeImportDataset(officialRaw, officialData, 'datos_tatao.fixture.json');
   assert.equal(officialImportAnalysis.ok, true);
   assert.equal(officialImportAnalysis.structureValidation.valid, true);
   assert.equal(officialImportAnalysis.summaryDiff.totalAgregados, 0);
   assert.equal(officialImportAnalysis.summaryDiff.totalModificados, 0);
   assert.equal(officialImportAnalysis.summaryDiff.totalOmitidos, 0);
-  console.log('✅ Prueba F7: Importación y verificación íntegra de JSON válido (src/data/datos_tatao.json).');
+  console.log('✅ Prueba F7: Importación y verificación íntegra de JSON válido (tests/fixtures/datos_tatao.fixture.json).');
 
   // F8. Rejection of invalid / incomplete JSON
   for (const invalidPayload of [

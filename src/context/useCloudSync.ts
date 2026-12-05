@@ -1,16 +1,10 @@
 import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import type { User } from 'firebase/auth';
 import {
-  buildAllowedEmails,
-  checkUserAccess,
   executePendingSyncOperation,
   fetchAllFirestoreFromServer,
-  isPrimaryAdminEmail,
-  reconcileAuthorizedUsersInFirestore,
   replaceAllFirestoreData,
   seedFirestoreIfNeeded,
   subscribeToFirestoreData,
-  UserAccessDenyReason,
 } from '../lib/firestoreStore';
 import {
   applyPendingOpsOverlay,
@@ -27,52 +21,30 @@ import {
 } from '../lib/syncQueue';
 import type { AppData } from '../types';
 import type {
-  AccessStatus,
   EnqueueSyncOpFn,
   LogAuditoriaFn,
   ShowToastFn,
-  UserRole,
 } from './appContextTypes';
 import { gatherOfficialInitialDataset, normalizeData } from './appDataNormalizer';
 
 interface UseCloudSyncParams {
-  user: User | null;
-  authLoading: boolean;
   dataRef: MutableRefObject<AppData>;
   setData: Dispatch<SetStateAction<AppData>>;
-  currentUserRole: UserRole | null;
-  setCurrentUserRole: Dispatch<SetStateAction<UserRole | null>>;
   showToast: ShowToastFn;
   logAuditoria: LogAuditoriaFn;
   setFatalError: Dispatch<SetStateAction<Error | null>>;
 }
 
 export function useCloudSync({
-  user,
-  authLoading,
   dataRef,
   setData,
-  currentUserRole,
-  setCurrentUserRole,
   showToast,
   logAuditoria,
   setFatalError,
 }: UseCloudSyncParams) {
-  const [accessStatus, setAccessStatus] = useState<AccessStatus>('loading');
-  const [accessDeniedReason, setAccessDeniedReason] = useState<
-    UserAccessDenyReason | 'offline_verification' | null
-  >(null);
-  const [accessCheckNonce, setAccessCheckNonce] = useState<number>(0);
   const [isFirestoreReady, setIsFirestoreReady] = useState<boolean>(false);
   const [hasServerRecetas, setHasServerRecetas] = useState<boolean>(false);
   const [hasServerAlmacen, setHasServerAlmacen] = useState<boolean>(false);
-  const [hasServerUsuarios, setHasServerUsuarios] = useState<boolean>(false);
-  const hasAutoReconciledUsersRef = useRef<boolean>(false);
-
-  const retryAccessCheck = () => {
-    setAccessDeniedReason(null);
-    setAccessCheckNonce((n) => n + 1);
-  };
 
   // Cloud Sync & Persistent Queue State
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -132,13 +104,10 @@ export function useCloudSync({
     } catch {}
   };
 
-  const getAllowedEmails = () => buildAllowedEmails(dataRef.current.usuariosAutorizados || []);
-
   // Persistent Queue Processor with Conflict Detection & Recovery
   async function flushSyncQueueInternal(
     forceOpIds?: Set<string>
   ): Promise<{ synced: number; conflicts: number; failed: number }> {
-    if (!user?.email) return { synced: 0, conflicts: 0, failed: 0 };
     if (isFlushingQueueRef.current) {
       flushQueuedWhileRunningRef.current = true;
       return { synced: 0, conflicts: 0, failed: 0 };
@@ -155,10 +124,8 @@ export function useCloudSync({
 
     try {
       let currentQueue = [...pendingQueueRef.current];
-      const allowed = getAllowedEmails();
 
       for (const candidate of initialQueue) {
-        // Conflicts wait for explicit user decision unless forced by resolveSyncConflict
         if (candidate.status === 'conflict' && !forceOpIds?.has(candidate.id)) {
           conflicts++;
           continue;
@@ -173,7 +140,6 @@ export function useCloudSync({
         try {
           const res = await executePendingSyncOperation(
             candidate,
-            allowed,
             Boolean(forceOpIds?.has(candidate.id))
           );
 
@@ -237,15 +203,7 @@ export function useCloudSync({
 
           if (!transient) {
             console.error('Persistent queue operation failed:', err);
-            if (candidate.payload.kind === 'usuario_sync') {
-              showToast(
-                'error',
-                `No se pudo guardar en Firestore el acceso de ${candidate.payload.usuario.email}: ${errMsg}`,
-                7000
-              );
-            }
           }
-          // Stop FIFO flush if offline so later dependent operations wait
           if (transient) break;
         }
       }
@@ -256,7 +214,7 @@ export function useCloudSync({
     } finally {
       isFlushingQueueRef.current = false;
       setIsSyncing(false);
-      if (flushQueuedWhileRunningRef.current && pendingQueueRef.current.length > 0 && user?.email) {
+      if (flushQueuedWhileRunningRef.current && pendingQueueRef.current.length > 0) {
         flushQueuedWhileRunningRef.current = false;
         queueMicrotask(() => {
           void flushSyncQueueInternal();
@@ -269,33 +227,11 @@ export function useCloudSync({
     return { synced, conflicts, failed };
   }
 
-  // Firestore Auth Gate + Seed + Real-Time Listener
+  // Open Direct Firestore Seed + Real-Time Listener
   useEffect(() => {
-    if (authLoading) {
-      setAccessStatus('loading');
-      setAccessDeniedReason(null);
-      return;
-    }
-
-    if (!user || !user.email) {
-      setAccessStatus('unauthenticated');
-      setAccessDeniedReason(null);
-      setCurrentUserRole(null);
-      setIsFirestoreReady(false);
-      setHasServerRecetas(false);
-      setHasServerAlmacen(false);
-      setHasServerUsuarios(false);
-      hasAutoReconciledUsersRef.current = false;
-      return;
-    }
-
     let isMounted = true;
     let unsubscribe: (() => void) | null = null;
     let retryTimer: number | null = null;
-    let offlineVerificationPending = false;
-    const userEmail = user.email.trim().toLowerCase();
-    const isEmailVerified = user.emailVerified !== false;
-    const isAdminUser = isPrimaryAdminEmail(userEmail);
 
     const isOfflineOrNetworkError = (err: unknown): boolean => {
       const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
@@ -311,15 +247,12 @@ export function useCloudSync({
     const attachRealtimeListeners = () => {
       if (unsubscribe || !isMounted) return;
       unsubscribe = subscribeToFirestoreData(
-        userEmail,
-        isAdminUser,
         (patch, syncMeta) => {
           if (!isMounted) return;
           mergeServerVersions(syncMeta.docMetas);
 
           setData((prev) => {
             const merged = normalizeData({ ...prev, ...patch });
-            // Preserve unsynced local operations so incoming snapshots never silently overwrite them
             const withPending = applyPendingOpsOverlay(merged, pendingQueueRef.current);
             dataRef.current = withPending;
             return withPending;
@@ -332,9 +265,6 @@ export function useCloudSync({
             if (Object.prototype.hasOwnProperty.call(patch, 'almacen')) {
               setHasServerAlmacen(true);
             }
-            if (Object.prototype.hasOwnProperty.call(patch, 'usuariosAutorizados')) {
-              setHasServerUsuarios(true);
-            }
             setIsFirestoreReady(true);
             if (!syncMeta.hasPendingWrites && pendingQueueRef.current.length === 0) {
               recordConfirmedCloudSync(new Date());
@@ -345,9 +275,10 @@ export function useCloudSync({
           if (!isMounted) return;
           const msg = err.message.toLowerCase();
           if (msg.includes('permission')) {
+            setIsFirestoreReady(false);
             showToast(
-              'error',
-              `Permisos pendientes o insuficientes al leer "${path}" en Firestore. Un Administrador debe sincronizar los permisos en Usuarios.`,
+              'info',
+              `Firestore aún espera actualización de reglas para leer "${path}". Trabajando con datos locales.`,
               7000
             );
           } else {
@@ -358,96 +289,75 @@ export function useCloudSync({
     };
 
     async function initFirestoreSession() {
-      let accessConfirmed = false;
-      setAccessStatus('loading');
-      setAccessDeniedReason(null);
       setIsSyncing(true);
       try {
-        const access = await checkUserAccess(userEmail, isEmailVerified);
-        if (!isMounted) return;
-
-        if (!access.authorized || !access.rol) {
-          setAccessDeniedReason(access.reason || 'not_registered');
-          setAccessStatus('denied');
-          setCurrentUserRole(null);
+        const seedResult = await seedFirestoreIfNeeded(gatherOfficialInitialDataset, 'local');
+        if (seedResult.offline && isMounted) {
           setIsFirestoreReady(false);
-          setIsSyncing(false);
-          return;
-        }
-
-        accessConfirmed = true;
-        setCurrentUserRole(access.rol);
-        setAccessDeniedReason(null);
-        setAccessStatus('authorized');
-        logAuditoria('Acceso / Login', 'Sistema', 'Inicio de sesión exitoso en la aplicación', `Rol: ${access.rol}`);
-
-        if (isAdminUser) {
-          const seedResult = await seedFirestoreIfNeeded(gatherOfficialInitialDataset, userEmail);
-          if (seedResult.offline && isMounted) {
-            setIsFirestoreReady(false);
-            showToast(
-              'info',
-              'Firestore sin respuesta (modo local activo). Las operaciones se guardan en cola persistente para sincronizarse al reconectar.',
-              7000
-            );
-            if (retryTimer === null) {
-              retryTimer = window.setTimeout(() => {
-                retryTimer = null;
-                if (isMounted && isAdminUser) {
-                  seedFirestoreIfNeeded(gatherOfficialInitialDataset, userEmail)
-                    .then((res) => {
-                      if (res.seeded && isMounted) {
-                        showToast('success', 'Base de datos sincronizada con Firebase Firestore.');
-                      }
-                    })
-                    .catch(() => {});
-                }
-              }, 8000);
-            }
-          } else if (seedResult.seeded && isMounted) {
-            showToast('success', 'Base de datos migrada y sincronizada en Firebase Firestore.');
+          showToast(
+            'info',
+            'Firestore sin respuesta (modo local activo). Las operaciones se guardan en cola persistente para sincronizarse al reconectar.',
+            7000
+          );
+          if (retryTimer === null) {
+            retryTimer = window.setTimeout(() => {
+              retryTimer = null;
+              if (isMounted) {
+                seedFirestoreIfNeeded(gatherOfficialInitialDataset, 'local')
+                  .then((res) => {
+                    if (res.seeded && isMounted) {
+                      showToast('success', 'Base de datos sincronizada con Firebase Firestore.');
+                    }
+                  })
+                  .catch(() => {});
+              }
+            }, 8000);
           }
+        } else if (seedResult.seeded && isMounted) {
+          showToast('success', 'Base de datos migrada y sincronizada en Firebase Firestore.');
         }
 
         if (!isMounted) return;
         attachRealtimeListeners();
 
-        // Recover any operations left pending from a previous interrupted session
         if (pendingQueueRef.current.length > 0) {
           flushSyncQueueInternal().catch(() => {});
         }
       } catch (err) {
         if (!isMounted) return;
+        const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
 
         if (isOfflineOrNetworkError(err)) {
           console.warn('Firestore session temporarily offline during init:', err);
           setIsFirestoreReady(false);
-          if (!accessConfirmed) {
-            offlineVerificationPending = true;
-            setAccessDeniedReason('offline_verification');
-            setAccessStatus('denied');
-          } else {
-            showToast(
-              'error',
-              'Sin respuesta de Firestore (modo local activo). Las operaciones quedan en cola pendiente.',
-              7000
-            );
-            attachRealtimeListeners();
-            if (retryTimer === null) {
-              retryTimer = window.setTimeout(() => {
-                retryTimer = null;
-                if (isMounted && isAdminUser) {
-                  seedFirestoreIfNeeded(gatherOfficialInitialDataset, userEmail)
-                    .then((res) => {
-                      if (res.seeded && isMounted) {
-                        showToast('success', 'Base de datos sincronizada con Firebase Firestore.');
-                      }
-                    })
-                    .catch(() => {});
-                }
-              }, 8000);
-            }
+          showToast(
+            'error',
+            'Sin respuesta de Firestore (modo local activo). Las operaciones quedan en cola pendiente.',
+            7000
+          );
+          attachRealtimeListeners();
+          if (retryTimer === null) {
+            retryTimer = window.setTimeout(() => {
+              retryTimer = null;
+              if (isMounted) {
+                seedFirestoreIfNeeded(gatherOfficialInitialDataset, 'local')
+                  .then((res) => {
+                    if (res.seeded && isMounted) {
+                      showToast('success', 'Base de datos sincronizada con Firebase Firestore.');
+                    }
+                  })
+                  .catch(() => {});
+              }
+            }, 8000);
           }
+        } else if (msg.includes('permission')) {
+          console.warn('Firestore rules awaiting open-access deployment:', err);
+          setIsFirestoreReady(false);
+          showToast(
+            'info',
+            'Las reglas de Firestore en la nube aún requieren confirmación de despliegue. Trabajando en modo local.',
+            7000
+          );
         } else {
           console.error('Error initializing Firestore session:', err);
           setFatalError(err instanceof Error ? err : new Error(String(err)));
@@ -462,20 +372,13 @@ export function useCloudSync({
     const handleOnline = () => {
       setIsOnline(true);
       if (!isMounted) return;
-      if (offlineVerificationPending) {
-        offlineVerificationPending = false;
-        setAccessCheckNonce((prev) => prev + 1);
-        return;
-      }
-      if (isAdminUser) {
-        seedFirestoreIfNeeded(gatherOfficialInitialDataset, userEmail)
-          .then((res) => {
-            if (res.seeded && isMounted) {
-              showToast('success', 'Conexión restaurada: datos sincronizados con Firestore.');
-            }
-          })
-          .catch(() => {});
-      }
+      seedFirestoreIfNeeded(gatherOfficialInitialDataset, 'local')
+        .then((res) => {
+          if (res.seeded && isMounted) {
+            showToast('success', 'Conexión restaurada: datos sincronizados con Firestore.');
+          }
+        })
+        .catch(() => {});
       if (pendingQueueRef.current.length > 0) {
         flushSyncQueueInternal().catch(() => {});
       }
@@ -508,42 +411,7 @@ export function useCloudSync({
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (unsubscribe) unsubscribe();
     };
-  }, [authLoading, user, accessCheckNonce]);
-
-  // Auto-reconciliar email_roles y allowedEmails cuando el Administrador principal conecta con servidor
-  useEffect(() => {
-    if (
-      accessStatus !== 'authorized' ||
-      !isFirestoreReady ||
-      !hasServerUsuarios ||
-      !user?.email ||
-      !isPrimaryAdminEmail(user.email) ||
-      hasAutoReconciledUsersRef.current
-    ) {
-      return;
-    }
-
-    const hasPendingUserOps = pendingQueueRef.current.some((op) => op.payload.kind === 'usuario_sync');
-    if (hasPendingUserOps) return;
-
-    hasAutoReconciledUsersRef.current = true;
-    reconcileAuthorizedUsersInFirestore(
-      dataRef.current.usuariosAutorizados || [],
-      user.email.trim().toLowerCase()
-    )
-      .then((res) => {
-        if (res.syncedUsersCount > 0 || res.propagatedDocsCount > 0) {
-          showToast(
-            'success',
-            `Permisos verificados en Firestore (${res.syncedUsersCount} usuario(s) sincronizado(s)).`,
-            5000
-          );
-        }
-      })
-      .catch((err) => {
-        console.warn('No se pudo auto-reconciliar email_roles:', err);
-      });
-  }, [accessStatus, isFirestoreReady, hasServerUsuarios, user]);
+  }, []);
 
   const enqueueSyncOp: EnqueueSyncOpFn = (params: {
     label: string;
@@ -551,20 +419,18 @@ export function useCloudSync({
     checkConflictPaths?: string[];
     payload: SyncOperationPayload;
   }) => {
-    const actorEmail = user?.email?.trim().toLowerCase() || 'local';
     const op = createPendingOperation({
-      actorEmail,
+      actorEmail: 'local',
       label: params.label,
       targetPaths: params.targetPaths,
       checkConflictPaths: params.checkConflictPaths,
       serverVersions: serverVersionsRef.current,
-      allowedEmails: getAllowedEmails(),
+      allowedEmails: [],
       payload: params.payload,
     });
     const nextQueue = [...pendingQueueRef.current, op];
     updatePendingQueue(nextQueue);
 
-    if (!user?.email) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       showToast('info', `Guardado localmente ("${params.label}"). Pendiente de sincronizar con Firestore.`, 4500);
       return;
@@ -592,39 +458,31 @@ export function useCloudSync({
     if (resolution === 'keep_remote') {
       const remaining = pendingQueueRef.current.filter((op) => op.id !== opId);
       updatePendingQueue(remaining);
-      if (user?.email) {
-        const userEmail = user.email.trim().toLowerCase();
-        setIsSyncing(true);
-        try {
-          const fetched = await fetchAllFirestoreFromServer(
-            userEmail,
-            isPrimaryAdminEmail(userEmail),
-            mergeServerVersions
-          );
-          const merged = normalizeData({ ...dataRef.current, ...fetched });
-          const withRemaining = applyPendingOpsOverlay(merged, remaining);
-          setData(withRemaining);
-          dataRef.current = withRemaining;
-          if (remaining.length === 0) {
-            recordConfirmedCloudSync(new Date());
-          }
-          logAuditoria(
-            'Modificación',
-            'Sincronización',
-            `Conflicto resuelto conservando servidor: "${target.label}"`,
-            target.conflictInfo?.path
-          );
-          showToast('success', 'Se conservó la versión del servidor y se descartó el cambio local en conflicto.');
-        } catch {
-          showToast('error', 'No se pudo recargar la versión remota desde Firestore.');
-        } finally {
-          setIsSyncing(false);
+      setIsSyncing(true);
+      try {
+        const fetched = await fetchAllFirestoreFromServer(mergeServerVersions);
+        const merged = normalizeData({ ...dataRef.current, ...fetched });
+        const withRemaining = applyPendingOpsOverlay(merged, remaining);
+        setData(withRemaining);
+        dataRef.current = withRemaining;
+        if (remaining.length === 0) {
+          recordConfirmedCloudSync(new Date());
         }
+        logAuditoria(
+          'Modificación',
+          'Sincronización',
+          `Conflicto resuelto conservando servidor: "${target.label}"`,
+          target.conflictInfo?.path
+        );
+        showToast('success', 'Se conservó la versión del servidor y se descartó el cambio local en conflicto.');
+      } catch {
+        showToast('error', 'No se pudo recargar la versión remota desde Firestore.');
+      } finally {
+        setIsSyncing(false);
       }
       return;
     }
 
-    // force_local: bypass conflict check for this specific operation ID after explicit user choice
     const resetQueue = pendingQueueRef.current.map((op) =>
       op.id === opId ? { ...op, status: 'pending' as const, conflictInfo: undefined, lastError: undefined } : op
     );
@@ -644,21 +502,14 @@ export function useCloudSync({
   const discardPendingOperation = async (opId: string) => {
     const remaining = pendingQueueRef.current.filter((op) => op.id !== opId);
     updatePendingQueue(remaining);
-    if (user?.email) {
-      const userEmail = user.email.trim().toLowerCase();
-      try {
-        const fetched = await fetchAllFirestoreFromServer(
-          userEmail,
-          isPrimaryAdminEmail(userEmail),
-          mergeServerVersions
-        );
-        const merged = normalizeData({ ...dataRef.current, ...fetched });
-        const withRemaining = applyPendingOpsOverlay(merged, remaining);
-        setData(withRemaining);
-        dataRef.current = withRemaining;
-        if (remaining.length === 0) recordConfirmedCloudSync(new Date());
-      } catch {}
-    }
+    try {
+      const fetched = await fetchAllFirestoreFromServer(mergeServerVersions);
+      const merged = normalizeData({ ...dataRef.current, ...fetched });
+      const withRemaining = applyPendingOpsOverlay(merged, remaining);
+      setData(withRemaining);
+      dataRef.current = withRemaining;
+      if (remaining.length === 0) recordConfirmedCloudSync(new Date());
+    } catch {}
     showToast('info', 'Operación descartada de la cola pendiente.');
   };
 
@@ -666,19 +517,10 @@ export function useCloudSync({
   const syncWithCloud = async (
     mode: 'pull' | 'push' = 'pull'
   ): Promise<{ success: boolean; message: string }> => {
-    if (!user?.email) {
-      return { success: false, message: 'Debes iniciar sesión con Google para sincronizar.' };
-    }
-    const userEmail = user.email.trim().toLowerCase();
     setIsSyncing(true);
     try {
       if (mode === 'push') {
-        if (currentUserRole && currentUserRole !== 'Administrador') {
-          const deniedMsg = 'Solo el rol Administrador puede sobrescribir la base completa en Firestore.';
-          showToast('error', deniedMsg, 5000);
-          return { success: false, message: deniedMsg };
-        }
-        await replaceAllFirestoreData(dataRef.current, userEmail);
+        await replaceAllFirestoreData(dataRef.current, 'local');
         updatePendingQueue([]);
         const syncDate = new Date();
         recordConfirmedCloudSync(syncDate);
@@ -698,11 +540,7 @@ export function useCloudSync({
             showToast('info', `Se confirmaron ${flushRes.synced} operación(es) antes de actualizar.`);
           }
         }
-        const fetched = await fetchAllFirestoreFromServer(
-          userEmail,
-          isPrimaryAdminEmail(userEmail),
-          mergeServerVersions
-        );
+        const fetched = await fetchAllFirestoreFromServer(mergeServerVersions);
         const normalized = normalizeData({ ...dataRef.current, ...fetched });
         setData(normalized);
         dataRef.current = normalized;
@@ -739,9 +577,6 @@ export function useCloudSync({
   };
 
   return {
-    accessStatus,
-    accessDeniedReason,
-    retryAccessCheck,
     isFirestoreReady,
     setIsFirestoreReady,
     hasServerRecetas,

@@ -402,9 +402,9 @@ check('Casos 8 y 9: Efectivo vs Transferencia en Caja y Gastos indirectos / Otro
   assert.equal(study.summary.gananciaNetaOperativaEstudio, 2150);
 });
 
-// 7. No regresión de fórmulas oficiales + ejecución sobre datos_tatao.json reales
-check('No regresión de cálculos oficiales y ejecución limpia sobre datos_tatao.json', () => {
-  const realData = JSON.parse(fs.readFileSync('src/data/datos_tatao.json', 'utf8')) as AppData;
+// 7. No regresión de fórmulas oficiales + ejecución sobre fixture anonimizado
+check('No regresión de cálculos oficiales y ejecución limpia sobre fixture anonimizado', () => {
+  const realData = JSON.parse(fs.readFileSync('tests/fixtures/datos_tatao.fixture.json', 'utf8')) as AppData;
   const { desde, hasta } = realData.meta.periodo;
 
   // Verificar que los cálculos oficiales producen exactamente lo esperado
